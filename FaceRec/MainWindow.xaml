@@ -1,0 +1,19 @@
+<WindowEXT x:Class="FaceRec.MainWindow"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+           xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+           xmlns:local="clr-namespace:FaceRec"
+           DataContext="{Binding Main, Source={StaticResource Locator}}"
+           mc:Ignorable="d"
+           Title="{Binding Title}" Height="780" Width="1200" WindowStartupLocation="CenterScreen">
+    <DockPanel Name="root">
+        <Border BorderBrush="LightGray" BorderThickness="0,0,2,0" >
+            <TabControlEXT TabStripPlacement="Left" SelectedIndex="{Binding SelectedIndex}" Margin="0,20,-2,20">
+                <TabItem Header="人脸注册与识别" HorizontalAlignment="Right"/>
+                <TabItem Header="底库管理" HorizontalAlignment="Right"/>
+            </TabControlEXT>
+        </Border>
+        <Frame Name="frame" NavigationUIVisibility="Hidden" Margin="5,0,5,5"/>
+    </DockPanel>
+</WindowEXT>

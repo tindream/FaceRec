@@ -1,0 +1,74 @@
+<Page x:Class="FaceRec.GalleryPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:local="clr-namespace:FaceRec"
+      mc:Ignorable="d"
+      d:DesignHeight="760" d:DesignWidth="1150"
+      Background="#F7F8FA"
+      Title="底库管理">
+    <Grid Background="#F7F8FA" Margin="6">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：目录、统计与操作 -->
+        <Border Grid.Row="0" BorderThickness="1" BorderBrush="LightGray" CornerRadius="4" Padding="8,6" Margin="0,0,0,6">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ButtonEXT Content="更换目录" Margin="2,0" Click="ToSwitchFolder"/>
+                        <ButtonEXT Content="刷新" Margin="2,0" Click="ToReload"/>
+                        <ButtonEXT Content="删除选中" Type="Warn" Margin="2,0" Click="ToRemoveSelected"/>
+                        <ButtonEXT Content="清空底库" Type="Warn" Margin="2,0" Click="ToClearAll"/>
+                    </StackPanel>
+                    <TextBlock x:Name="tbSummary" Text="底库：加载中…" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="Bold" Margin="0,0,8,0"/>
+                </DockPanel>
+                <TextBlock x:Name="tbFolder" FontSize="12" Foreground="Gray" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                <TextBlock FontSize="12" Foreground="Gray" Margin="0,2,0,0" TextWrapping="Wrap"
+                           Text="注册在「人脸注册与识别」页完成；这里查看 / 删除 / 清空。每条特征是 L2 归一化的 512 维 ArcFace 向量，检索为余弦相似度暴力比对，1 万人约 20 MB。"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 人员列表（缩略图为对齐后的 112×112 人脸，按需懒加载） -->
+        <ListBox x:Name="lbPeople" Grid.Row="1" SelectionChanged="OnSelectionChanged"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 ScrollViewer.CanContentScroll="True">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="2,3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="72"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="64" Height="64" CornerRadius="4" Background="#E8EAEE" ClipToBounds="True">
+                            <Image Source="{Binding Thumb}" Stretch="UniformToFill"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="#555" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- 万人规模检索压测 -->
+        <Border Grid.Row="2" BorderThickness="1" BorderBrush="LightGray" CornerRadius="4" Padding="8,6" Margin="0,6,0,0">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ComboBoxEXT x:Name="cbBenchSize" Width="120" Margin="0,0,6,0"/>
+                        <ButtonEXT Content="开始压测" Click="ToBenchmark"/>
+                    </StackPanel>
+                    <TextBlock Text="1:N 检索压测（随机归一化特征，不读写真实底库）" FontWeight="Bold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock x:Name="tbBench" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Text="点「开始压测」：生成 N 条 512 维特征建 FlatIndex，再跑 100 次 Top5 检索统计耗时。随机向量只测检索速度，不代表识别准确率。"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Page>
