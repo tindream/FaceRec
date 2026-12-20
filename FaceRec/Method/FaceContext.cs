@@ -18,6 +18,8 @@ namespace FaceRec
         public const float DefaultThreshold = 0.50f;
         /// <summary>疑似重复注册/同一人的提示阈值</summary>
         public const float DuplicateThreshold = 0.55f;
+        /// <summary>静默活体判定阈值默认值：真实人脸概率 ≥ 该值才放行（照片/屏幕翻拍通常远低于 0.5）</summary>
+        public const float DefaultLivenessThreshold = 0.60f;
 
         /// <summary>
         /// 取共享底库（首次访问时自动 Load）。加载失败会抛出异常，由调用方提示。

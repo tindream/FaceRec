@@ -9,9 +9,11 @@ namespace FaceRec
     {
         public const string DetFile = "det_10g.onnx";
         public const string RecFile = "w600k_r50.onnx";
-        /// <summary>完整文件大小下限（缓冲）：det_10g 约 16.1MB，w600k_r50 约 166.3MB</summary>
+        public const string LivenessFile = "minifasnet_v2.onnx";
+        /// <summary>完整文件大小下限（缓冲）：det_10g 约 16.1MB，w600k_r50 约 166.3MB，minifasnet_v2 约 1.66MB</summary>
         public const long DetMinBytes = 16_000_000;
         public const long RecMinBytes = 170_000_000;
+        public const long LivenessMinBytes = 1_500_000;
 
         public static string ResolveModelsDir()
         {

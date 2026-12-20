@@ -48,9 +48,56 @@ namespace FaceRec
             catch { }
         }
 
+        /// <summary>
+        /// 诊断用：FaceRec.exe --liveprobe [目录] [gpu]
+        /// 对目录下所有图片跑检测 + 活体，打印每张脸的三类概率（排查阈值 / 翻拍样张时用）。
+        /// </summary>
+        private static int LiveProbe(string dir, bool gpu)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                using var engine = new FaceEngine(ModelPaths.ResolveModelsDir(), gpu);
+                sb.AppendLine($"设备 {engine.DeviceText}，活体 {(engine.Liveness != null ? "已加载" : "未加载：" + engine.LivenessError)}");
+                var files = Directory.GetFiles(dir)
+                    .Where(f => ".jpg.jpeg.png.bmp.tif.tiff".Contains(Path.GetExtension(f).ToLowerInvariant()))
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                foreach (var file in files)
+                {
+                    using var bmp = FaceImage.LoadBitmap(file);
+                    var det = engine.Detect(bmp);
+                    sb.AppendLine($"[{Path.GetFileName(file)}] {bmp.Width}x{bmp.Height} 检出 {det.Faces.Count} 张脸，检测 {det.ElapsedMs:F1} ms");
+                    foreach (var f in det.Faces)
+                    {
+                        string live = "";
+                        if (engine.Liveness != null)
+                        {
+                            var lr = engine.EvaluateLiveness(bmp, f, out double ms);
+                            live = $" 活体 {lr.LiveScore:F3}（伪 {lr.SpoofScore:F3}，概率 {lr.Probs[0]:F3}/{lr.Probs[1]:F3}/{lr.Probs[2]:F3}，{ms:F1} ms）";
+                        }
+                        sb.AppendLine($"  人脸({f.X1:F0},{f.Y1:F0})-({f.X2:F0},{f.Y2:F0}) 得分 {f.Score:F3}{live}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("ERROR " + ex.Message);
+                Console.WriteLine(sb.ToString());
+                return 1;
+            }
+            Console.WriteLine(sb.ToString());
+            return 0;
+        }
+
         public static int Run(string[] args)
         {
             DisableBackgroundThrottling();
+            if (args.Any(a => string.Equals(a, "--liveprobe", StringComparison.OrdinalIgnoreCase)))
+            {
+                string probeDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? ".";
+                return LiveProbe(probeDir, args.Any(a => string.Equals(a, "gpu", StringComparison.OrdinalIgnoreCase)));
+            }
             var log = new StringBuilder();
             bool pass = true;
             void Line(string s) => log.AppendLine(s);
@@ -71,6 +118,7 @@ namespace FaceRec
             string[] names = { "obama.jpg", "obama2.jpg", "biden.jpg", "two_people.jpg" };
             var faces = new Dictionary<string, List<FaceBox>>();
             var largestEmb = new Dictionary<string, float[]>();
+            var liveResults = new Dictionary<string, List<LivenessResult>>();
 
             try
             {
@@ -82,7 +130,8 @@ namespace FaceRec
                 var sw = Stopwatch.StartNew();
                 using var engine = new FaceEngine(modelsDir, useGpuArg);
                 Line($"引擎加载: {sw.ElapsedMilliseconds} ms，设备 {engine.DeviceText}" +
-                     (string.IsNullOrEmpty(engine.GpuFallbackReason) ? "" : "（" + engine.GpuFallbackReason + "）"));
+                     (string.IsNullOrEmpty(engine.GpuFallbackReason) ? "" : "（" + engine.GpuFallbackReason + "）") +
+                     (engine.Liveness != null ? "，活体模型已加载" : "，活体模型未加载：" + engine.LivenessError));
 
                 // ---- 1. 检测 + 特征 ----
                 var images = new Dictionary<string, Bitmap>();
@@ -96,14 +145,23 @@ namespace FaceRec
                     var det = engine.Detect(bmp);
                     faces[n] = det.Faces;
                     Line($"\n[{n}] {bmp.Width}x{bmp.Height} 检出 {det.Faces.Count} 张脸，检测 {det.ElapsedMs:F1} ms");
+                    var liveOfImage = new List<LivenessResult>();
+                    liveResults[n] = liveOfImage;
                     for (int i = 0; i < det.Faces.Count; i++)
                     {
                         var f = det.Faces[i];
                         double embMs;
                         var emb = engine.Extract(bmp, f, out embMs);
                         double norm = Math.Sqrt(emb.Sum(v => v * (double)v));
+                        string liveText = "";
+                        if (engine.Liveness != null)
+                        {
+                            var lr = engine.EvaluateLiveness(bmp, f, out double liveMs);
+                            liveOfImage.Add(lr);
+                            liveText = $" 活体 {lr.LiveScore:F3}（伪 {lr.SpoofScore:F3}，概率 {lr.Probs[0]:F3}/{lr.Probs[1]:F3}/{lr.Probs[2]:F3}，{liveMs:F1} ms）";
+                        }
                         Line($"  人脸{i + 1}: 得分 {f.Score:F3} 框({f.X1:F0},{f.Y1:F0})-({f.X2:F0},{f.Y2:F0}) " +
-                             $"鼻({f.Landmarks[2].X:F0},{f.Landmarks[2].Y:F0}) 特征 {embMs:F1} ms 范数 {norm:F4} 前3维 {emb[0]:F3},{emb[1]:F3},{emb[2]:F3}");
+                             $"鼻({f.Landmarks[2].X:F0},{f.Landmarks[2].Y:F0}) 特征 {embMs:F1} ms 范数 {norm:F4} 前3维 {emb[0]:F3},{emb[1]:F3},{emb[2]:F3}{liveText}");
                         if (i == 0) largestEmb[n] = emb;
                     }
                 }
@@ -233,6 +291,34 @@ namespace FaceRec
                     var det = engine.Detect(blank);
                     if (det.Faces.Count != 0) throw new Exception($"误检 {det.Faces.Count} 张");
                     return $"0 张，检测 {det.ElapsedMs:F1} ms";
+                });
+
+                Case("静默活体（真实照片放行）", () =>
+                {
+                    if (engine.Liveness == null) throw new Exception("活体模型未加载：" + engine.LivenessError);
+                    var all = liveResults.Values.SelectMany(l => l).ToList();
+                    if (all.Count == 0) throw new Exception("没有可评估的人脸");
+                    float min = all.Min(r => r.LiveScore), max = all.Max(r => r.LiveScore);
+                    double avgMs = all.Average(r => r.ElapsedMs);
+                    float th = FaceContext.DefaultLivenessThreshold;
+                    int failed = all.Count(r => r.LiveScore < th);
+                    if (failed > 0) throw new Exception($"{all.Count} 张真实人脸中有 {failed} 张低于阈值 {th:0.00}（最低 {min:F3}）");
+                    // 正确类别应明显占优（不用碰巧 1/3）
+                    float maxOther = all.Max(r => Math.Max(r.Probs[LivenessDetector.LiveClassIndex == 0 ? 1 : 0], r.Probs[2]));
+                    return $"真实照 {all.Count} 张全部 ≥ {th:0.00}：活体分 {min:F3}~{max:F3}，最高伪类概率 {maxOther:F3}，平均 {avgMs:F1} ms/张";
+                });
+
+                Case("活体模型缺失提示", () =>
+                {
+                    string missing = Path.Combine(tmpDir, "no_such_model.onnx");
+                    string msg = null;
+                    using (var so = new Microsoft.ML.OnnxRuntime.SessionOptions())
+                    {
+                        try { new LivenessDetector(missing, so); }
+                        catch (FileNotFoundException ex) { msg = ex.Message; }
+                    }
+                    if (msg == null || !msg.Contains("minifasnet_v2.onnx")) throw new Exception("缺活体模型未给出明确提示");
+                    return "缺 minifasnet_v2.onnx 时抛 FileNotFoundException 并带文件名";
                 });
 
                 Case("模型文件校验（缺失/残缺提示）", () =>

@@ -13,6 +13,9 @@ namespace FaceRec
     {
         public ScrfdDetector Detector { get; private set; }
         public ArcFaceEmbedder Embedder { get; private set; }
+        /// <summary>静默活体检测（minifasnet_v2.onnx）；模型缺失/加载失败时为 null，原因见 LivenessError</summary>
+        public LivenessDetector Liveness { get; private set; }
+        public string LivenessError { get; private set; }
         public string ModelsDir { get; }
         /// <summary>实际启用的设备：真用上了 DirectML 才是 true</summary>
         public bool IsGpu { get; private set; }
@@ -21,6 +24,7 @@ namespace FaceRec
         public string GpuFallbackReason { get; private set; }
 
         private SessionOptions options;
+        private SessionOptions livenessOptions;
 
         public FaceEngine(string modelsDir, bool useGpu = false)
         {
@@ -54,6 +58,7 @@ namespace FaceRec
                 options = so;
                 Detector = new ScrfdDetector(detPath, options);
                 Embedder = new ArcFaceEmbedder(recPath, options);
+                LoadLiveness(modelsDir);
                 IsGpu = gpuActive;
                 GpuFallbackReason = gpuError;
             }
@@ -64,8 +69,45 @@ namespace FaceRec
                 options = CreateOptions();
                 Detector = new ScrfdDetector(detPath, options);
                 Embedder = new ArcFaceEmbedder(recPath, options);
+                LoadLiveness(modelsDir);
                 IsGpu = false;
                 GpuFallbackReason = "DirectML 初始化失败，已退回 CPU：" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// 活体模型是可选增强：缺失/损坏不影响检测与识别，只记录原因。
+        /// 固定用 CPU 会话：80×80 小模型 CPU 约 5 ms/张，走 DirectML 首帧要编译 10 秒且稳态还更慢。
+        /// </summary>
+        private void LoadLiveness(string modelsDir)
+        {
+            string path = Path.Combine(modelsDir, ModelPaths.LivenessFile);
+            if (!File.Exists(path))
+            {
+                Liveness = null;
+                LivenessError = "缺少活体模型 " + ModelPaths.LivenessFile + "，应位于：" + modelsDir;
+                return;
+            }
+            long len = new FileInfo(path).Length;
+            if (len < ModelPaths.LivenessMinBytes)
+            {
+                Liveness = null;
+                LivenessError = $"{ModelPaths.LivenessFile} 文件不完整（{len / 1024.0:F0} KB，应约 1.66 MB），请重新下载。";
+                return;
+            }
+            var cpuOptions = CreateOptions();
+            try
+            {
+                Liveness = new LivenessDetector(path, cpuOptions);
+                LivenessError = null;
+                livenessOptions?.Dispose();
+                livenessOptions = cpuOptions;
+            }
+            catch (Exception ex)
+            {
+                cpuOptions.Dispose();
+                Liveness = null;
+                LivenessError = "活体模型加载失败：" + ex.Message;
             }
         }
 
@@ -101,8 +143,19 @@ namespace FaceRec
             return ArcFaceEmbedder.CreateThumb(bitmap, face.Landmarks, size);
         }
 
+        /// <summary>静默活体：单张人脸是真实人脸还是打印/屏幕翻拍。失败抛异常（模型未加载时抛中文原因）。</summary>
+        public LivenessResult EvaluateLiveness(Bitmap bitmap, FaceBox face, out double elapsedMs)
+        {
+            if (Liveness == null) throw new InvalidOperationException(LivenessError ?? "活体模型未加载");
+            return Liveness.Evaluate(bitmap, face, out elapsedMs);
+        }
+
         public void Dispose()
         {
+            Liveness?.Dispose();
+            Liveness = null;
+            livenessOptions?.Dispose();
+            livenessOptions = null;
             Detector?.Dispose();
             Detector = null;
             Embedder?.Dispose();

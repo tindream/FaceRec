@@ -29,6 +29,8 @@ namespace FaceRec
         private List<FaceBox> faces = new List<FaceBox>();
         /// <summary>与 faces 一一对应的 512 维特征，未识别时为 null</summary>
         private List<float[]> embeddings;
+        /// <summary>与 faces 一一对应的静默活体结果；未评估时为 null</summary>
+        private List<LivenessResult> livenesses;
         /// <summary>与 faces 一一对应的 Top5 候选（不按阈值过滤，改阈值时直接重判）</summary>
         private List<List<FaceMatch>> topMatches;
         private bool recognized;
@@ -57,11 +59,16 @@ namespace FaceRec
             InitializeComponent();
             // 同步初始阈值文案（ValueChanged 在 InitializeComponent 期间被 null 判断挡掉了）
             OnThresholdChanged(null, null);
+            OnLivenessChanged(null, null);
             UpdateStats();
             UpdateResultInfo();
         }
 
         #region 状态与绘制
+        private bool LivenessEnabled => cbLiveness != null && cbLiveness.IsChecked == true;
+        private float LivenessThreshold => slLiveness != null ? (float)slLiveness.Value : FaceContext.DefaultLivenessThreshold;
+        private LivenessResult LivenessAt(int i) => livenesses != null && i >= 0 && i < livenesses.Count ? livenesses[i] : null;
+
         private void UpdateStats()
         {
             if (gallery == null)
@@ -92,7 +99,39 @@ namespace FaceRec
                 tbHint.Text = "模型加载失败：" + error + "\n请确认 FaceRec\\Models 下的 det_10g.onnx 与 w600k_r50.onnx 完整。";
                 return false;
             }
+            if (engine.Liveness == null)
+            {
+                if (cbLiveness != null && cbLiveness.IsChecked == true) cbLiveness.IsChecked = false;
+                if (tbLiveness != null)
+                    tbLiveness.Text = "活体模型未加载：" + (engine.LivenessError ?? "缺少 minifasnet_v2.onnx") + "\n检测 / 识别仍可用，但无法做活体校验。";
+            }
             return true;
+        }
+
+        /// <summary>批量评估当前图上的人脸活体（在后台线程调用）。</summary>
+        private static List<LivenessResult> EvaluateLiveness(FaceEngine engine, Bitmap bmp, IList<FaceBox> list, out double totalMs)
+        {
+            var result = new List<LivenessResult>(list.Count);
+            double total = 0;
+            foreach (var f in list)
+            {
+                var r = engine.EvaluateLiveness(bmp, f, out double ms);
+                total += ms;
+                result.Add(r);
+            }
+            totalMs = total;
+            return result;
+        }
+
+        private string LivenessHintLine(List<LivenessResult> results, double totalMs)
+        {
+            if (results == null) return "";
+            float th = LivenessThreshold;
+            int pass = 0;
+            foreach (var r in results) if (r != null && r.LiveScore >= th) pass++;
+            string text = $"\n活体：{pass}/{results.Count} 张通过（阈值 {th:0.00}，耗时 {totalMs:F1} ms）。";
+            if (pass < results.Count) text += "未通过人脸已拒绝匹配/注册（照片、屏幕翻拍会被拦）。";
+            return text;
         }
 
         private static int LargestFaceIndex(IList<FaceBox> list)
@@ -114,6 +153,7 @@ namespace FaceRec
             workingSource = source;
             faces = new List<FaceBox>();
             embeddings = null;
+            livenesses = null;
             topMatches = null;
             recognized = false;
             selectedIndex = -1;
@@ -141,26 +181,37 @@ namespace FaceRec
         {
             var labels = new List<FaceLabel>(faces.Count);
             float threshold = (float)slThreshold.Value;
+            bool liveOn = LivenessEnabled;
+            float liveTh = LivenessThreshold;
             for (int i = 0; i < faces.Count; i++)
             {
                 string prefix = i == selectedIndex ? "★ " : "";
+                var live = liveOn ? LivenessAt(i) : null;
+                bool liveBlocked = live != null && live.LiveScore < liveTh;
+                string liveTag = live == null ? "" : (liveBlocked ? $"非活体{live.LiveScore:0.00} " : $"活体{live.LiveScore:0.00} ");
+                if (liveBlocked)
+                {
+                    // 非活体：不显示身份，直接拒绝识别
+                    labels.Add(new FaceLabel { Text = $"{prefix}人脸{i + 1} {liveTag}拒绝识别", Color = FaceDraw.RejectColor });
+                    continue;
+                }
                 if (!recognized || topMatches == null || i >= topMatches.Count)
                 {
-                    labels.Add(new FaceLabel { Text = $"{prefix}人脸{i + 1} {faces[i].Score:0.00}", Color = FaceDraw.DetectColor });
+                    labels.Add(new FaceLabel { Text = $"{prefix}人脸{i + 1} {faces[i].Score:0.00} {liveTag}".TrimEnd(), Color = FaceDraw.DetectColor });
                     continue;
                 }
                 var m = topMatches[i];
                 if (m == null || m.Count == 0)
                 {
-                    labels.Add(new FaceLabel { Text = prefix + "未识别", Color = FaceDraw.RejectColor });
+                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}未识别", Color = FaceDraw.RejectColor });
                 }
                 else if (m[0].Score >= threshold)
                 {
-                    labels.Add(new FaceLabel { Text = $"{prefix}{m[0].Name} {m[0].Score:0.000}", Color = FaceDraw.MatchColor });
+                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}{m[0].Name} {m[0].Score:0.000}", Color = FaceDraw.MatchColor });
                 }
                 else
                 {
-                    labels.Add(new FaceLabel { Text = $"{prefix}未识别（最高 {m[0].Name} {m[0].Score:0.000}）", Color = FaceDraw.RejectColor });
+                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}未识别（最高 {m[0].Name} {m[0].Score:0.000}）", Color = FaceDraw.RejectColor });
                 }
             }
             return labels;
@@ -170,6 +221,13 @@ namespace FaceRec
         {
             var f = faces[i];
             string text = $"人脸{i + 1} · 得分 {f.Score:0.00} · {f.Width:0}×{f.Height:0}";
+            var live = LivenessEnabled ? LivenessAt(i) : null;
+            if (live != null)
+            {
+                text += live.LiveScore >= LivenessThreshold
+                    ? $" · 活体 {live.LiveScore:0.00}"
+                    : $" · 非活体 {live.LiveScore:0.00}";
+            }
             if (recognized && topMatches != null && i < topMatches.Count && topMatches[i] != null && topMatches[i].Count > 0)
             {
                 var m = topMatches[i][0];
@@ -191,12 +249,23 @@ namespace FaceRec
         private void UpdateResultInfo()
         {
             float threshold = (float)slThreshold.Value;
+            bool liveOn = LivenessEnabled;
+            float liveTh = LivenessThreshold;
             if (!recognized)
             {
                 lbMatches.Items.Clear();
-                if (workingBitmap == null) tbResult.Text = "识别结果：尚未加载图像";
-                else if (faces.Count == 0) tbResult.Text = "检测结果：未检测到人脸";
-                else tbResult.Text = $"已检测到 {faces.Count} 张人脸。点「识别」与底库做 1:N 比对。";
+                if (workingBitmap == null) { tbResult.Text = "识别结果：尚未加载图像"; return; }
+                if (faces.Count == 0) { tbResult.Text = "检测结果：未检测到人脸"; return; }
+                string text = $"已检测到 {faces.Count} 张人脸。点「识别」与底库做 1:N 比对。";
+                if (liveOn && livenesses != null)
+                {
+                    int lp = 0;
+                    foreach (var r in livenesses) if (r != null && r.LiveScore >= liveTh) lp++;
+                    text = $"已检测到 {faces.Count} 张人脸，活体通过 {lp}/{faces.Count}（阈值 {liveTh:0.00}）。\n点「识别」与底库做 1:N 比对。";
+                    if (lp < faces.Count) text += "\n非活体人脸（照片/屏幕翻拍）在识别与注册时会被拒绝。";
+                }
+                else if (liveOn && livenesses == null) text += "\n活体检测将在识别 / 注册时自动执行。";
+                tbResult.Text = text;
                 return;
             }
             if (selectedIndex < 0 || selectedIndex >= faces.Count)
@@ -205,19 +274,29 @@ namespace FaceRec
                 lbMatches.Items.Clear();
                 return;
             }
-            var m = topMatches != null && selectedIndex < topMatches.Count ? topMatches[selectedIndex] : null;
             string idxInfo = faces.Count > 1 ? $"（当前人脸 {selectedIndex + 1}/{faces.Count}）" : "";
+            var live = liveOn ? LivenessAt(selectedIndex) : null;
+            if (live != null && live.LiveScore < liveTh)
+            {
+                // 活体不通过：fail-closed，不返回身份与候选
+                tbResult.Text = $"识别结果{idxInfo}：非活体（活体分 {live.LiveScore:0.00} < 阈值 {liveTh:0.00}），已拒绝 1:N 匹配\n" +
+                                "疑似打印照片 / 屏幕翻拍；请用真实人脸重拍后再检测 / 识别。";
+                lbMatches.Items.Clear();
+                return;
+            }
+            string liveNote = live != null ? $"\n活体检测：通过（{live.LiveScore:0.00} ≥ 阈值 {liveTh:0.00}）" : "";
+            var m = topMatches != null && selectedIndex < topMatches.Count ? topMatches[selectedIndex] : null;
             if (m == null || m.Count == 0)
             {
-                tbResult.Text = $"识别结果{idxInfo}：底库为空，请先注册人员。";
+                tbResult.Text = $"识别结果{idxInfo}：底库为空，请先注册人员。{liveNote}";
             }
             else if (m[0].Score >= threshold)
             {
-                tbResult.Text = $"识别结果{idxInfo}：是【{m[0].Name}】（编号 {m[0].PersonId}）\n相似度 {m[0].Score:0.000} ≥ 阈值 {threshold:0.00}";
+                tbResult.Text = $"识别结果{idxInfo}：是【{m[0].Name}】（编号 {m[0].PersonId}）\n相似度 {m[0].Score:0.000} ≥ 阈值 {threshold:0.00}{liveNote}";
             }
             else
             {
-                tbResult.Text = $"识别结果{idxInfo}：未匹配到已注册人员\n最高候选【{m[0].Name}】{m[0].Score:0.000} < 阈值 {threshold:0.00}";
+                tbResult.Text = $"识别结果{idxInfo}：未匹配到已注册人员\n最高候选【{m[0].Name}】{m[0].Score:0.000} < 阈值 {threshold:0.00}{liveNote}";
             }
             lbMatches.Items.Clear();
             if (m != null)
@@ -386,6 +465,13 @@ namespace FaceRec
                 embeddings = null;
                 topMatches = null;
                 recognized = false;
+                livenesses = null;
+                double liveMs = 0;
+                if (faces.Count > 0 && LivenessEnabled && engine.Liveness != null)
+                {
+                    var liveList = faces;
+                    livenesses = await Task.Run(() => EvaluateLiveness(engine, bmp, liveList, out liveMs));
+                }
                 selectedIndex = faces.Count > 0 ? LargestFaceIndex(faces) : -1;
                 UpdateFaceList();
                 RefreshDisplay();
@@ -393,7 +479,8 @@ namespace FaceRec
                 tbHint.Text = $"检测到 {faces.Count} 张人脸，耗时 {result.ElapsedMs:F1} ms（{engine.DeviceText}）。" +
                               (faces.Count == 0
                                   ? "可换一张更清晰、人脸更大的照片试试。"
-                                  : "在右侧列表点选一张脸，填姓名可注册；点「识别」匹配底库。");
+                                  : "在右侧列表点选一张脸，填姓名可注册；点「识别」匹配底库。" +
+                                    (livenesses != null ? LivenessHintLine(livenesses, liveMs) : ""));
             }
             catch (Exception ex)
             {
@@ -463,6 +550,7 @@ namespace FaceRec
                 embeddings = null;
                 topMatches = null;
                 recognized = false;
+                livenesses = null;
                 selectedIndex = faces.Count > 0 ? LargestFaceIndex(faces) : -1;
             }
             if (faces.Count == 0)
@@ -475,26 +563,34 @@ namespace FaceRec
             }
 
             var currentFaces = faces;
+            bool liveOn = LivenessEnabled && engine.Liveness != null;
             var work = await Task.Run(() =>
             {
                 var embs = new List<float[]>(currentFaces.Count);
                 var matches = new List<List<FaceMatch>>(currentFaces.Count);
-                double embTotal = 0, searchTotal = 0;
+                List<LivenessResult> lives = liveOn ? new List<LivenessResult>(currentFaces.Count) : null;
+                double embTotal = 0, searchTotal = 0, liveTotal = 0;
                 foreach (var f in currentFaces)
                 {
                     var emb = engine.Extract(bmp, f, out double embMs);
                     embTotal += embMs;
+                    if (liveOn)
+                    {
+                        lives.Add(engine.EvaluateLiveness(bmp, f, out double liveMs));
+                        liveTotal += liveMs;
+                    }
                     var sw = Stopwatch.StartNew();
                     var top = gallery.Search(emb, 5, -1f);
                     searchTotal += sw.Elapsed.TotalMilliseconds;
                     embs.Add(emb);
                     matches.Add(top);
                 }
-                return (embs, matches, embTotal, searchTotal);
+                return (embs, matches, embTotal, searchTotal, lives, liveTotal);
             });
 
             embeddings = work.embs;
             topMatches = work.matches;
+            livenesses = work.lives;
             recognized = true;
             UpdateFaceList();
             RefreshDisplay();
@@ -507,9 +603,12 @@ namespace FaceRec
                 if (m != null && m.Count > 0 && m[0].Score >= threshold) hit++;
             }
             string detectText = detectMs > 0 ? $"{detectMs:F1} ms" : "复用上次检测";
+            string liveText = "";
+            if (LivenessEnabled)
+                liveText = work.lives != null ? LivenessHintLine(work.lives, work.liveTotal) : "\n活体模型未加载：" + engine.LivenessError;
             tbHint.Text = $"识别完成：{faces.Count} 张脸，命中 {hit} 张。\n" +
                           $"检测 {detectText}，特征 {work.embTotal:F1} ms（{work.embTotal / currentFaces.Count:F1} ms/张），" +
-                          $"检索 {work.searchTotal:F2} ms（底库 {gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条，{engine.DeviceText}）。";
+                          $"检索 {work.searchTotal:F2} ms（底库 {gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条，{engine.DeviceText}）。{liveText}";
         }
 
         private async void ToRegister(object sender, RoutedEventArgs e)
@@ -541,6 +640,7 @@ namespace FaceRec
                     embeddings = null;
                     topMatches = null;
                     recognized = false;
+                    livenesses = null;
                     selectedIndex = faces.Count > 0 ? LargestFaceIndex(faces) : -1;
                     UpdateFaceList();
                     RefreshDisplay();
@@ -555,6 +655,30 @@ namespace FaceRec
                 if (selectedIndex < 0 || selectedIndex >= faces.Count) selectedIndex = LargestFaceIndex(faces);
                 int idx = selectedIndex;
                 var face = faces[idx];
+
+                // 活体校验：启用时非活体拒绝入库（同名追加样脸也不行）；没有现成结果就补算选中这张
+                if (LivenessEnabled)
+                {
+                    var live = LivenessAt(idx);
+                    if (live == null)
+                    {
+                        var f2 = face;
+                        live = await Task.Run(() => engine.EvaluateLiveness(bmp, f2, out _));
+                        if (livenesses == null || livenesses.Count != faces.Count)
+                            livenesses = new List<LivenessResult>(new LivenessResult[faces.Count]);
+                        livenesses[idx] = live;
+                        UpdateFaceList();
+                        RefreshDisplay();
+                    }
+                    if (live.LiveScore < LivenessThreshold)
+                    {
+                        string msg = $"活体检测未通过（活体分 {live.LiveScore:0.00} < 阈值 {LivenessThreshold:0.00}），已拒绝注册。";
+                        PMethod.Hit(this, msg, ColorType.Warn);
+                        tbHint.Text = "注册被拒绝：" + msg + "\n照片 / 屏幕翻拍不能入库；请用真实人脸照片或现场摄像头采集。";
+                        UpdateResultInfo();
+                        return;
+                    }
+                }
 
                 // 复用已算过的特征；没有就现算（只算选中这一张）
                 float[] emb = embeddings != null && embeddings.Count == faces.Count ? embeddings[idx] : null;
@@ -649,6 +773,69 @@ namespace FaceRec
             tbThreshold.Text = $"1:N 判定阈值：{threshold:0.00}（同人一般 0.6~0.8，异人 < 0.3）";
             if (faces.Count == 0) return;
             // 只重判已有候选，不重新推理
+            UpdateFaceList();
+            RefreshDisplay();
+            UpdateResultInfo();
+        }
+
+        private void OnLivenessToggle(object sender, RoutedEventArgs e)
+        {
+            // InitializeComponent 期间（IsChecked="True" 触发 Checked）控件字段尚未全部就绪
+            if (cbLiveness == null || lbFaces == null || tbResult == null || slLiveness == null) return;
+            UpdateFaceList();
+            RefreshDisplay();
+            UpdateResultInfo();
+            if (busy) return;
+            // 勾上活体但当前人脸还没算过 → 后台补算一次
+            if (LivenessEnabled && faces.Count > 0 && workingBitmap != null
+                && (livenesses == null || livenesses.Count != faces.Count))
+            {
+                _ = EvaluateLivenessForCurrentAsync();
+            }
+        }
+
+        /// <summary>勾上活体后对当前已检测人脸补算一次（不重做检测 / 识别）</summary>
+        private async Task EvaluateLivenessForCurrentAsync()
+        {
+            if (busy) return;
+            busy = true;
+            try
+            {
+                if (!EnsureEngine(out FaceEngine engine)) return;
+                if (engine.Liveness == null)
+                {
+                    if (cbLiveness.IsChecked == true) cbLiveness.IsChecked = false;
+                    PMethod.Hit(this, "活体模型未加载：" + engine.LivenessError, ColorType.Warn);
+                    UpdateFaceList();
+                    RefreshDisplay();
+                    UpdateResultInfo();
+                    return;
+                }
+                var bmp = workingBitmap;
+                var list = faces;
+                if (bmp == null || list.Count == 0) return;
+                var res = await Task.Run(() => EvaluateLiveness(engine, bmp, list, out _));
+                if (ReferenceEquals(bmp, workingBitmap) && ReferenceEquals(list, faces)) livenesses = res;
+                UpdateFaceList();
+                RefreshDisplay();
+                UpdateResultInfo();
+            }
+            catch (Exception ex)
+            {
+                tbHint.Text = "活体检测出错：" + ex.Message;
+            }
+            finally
+            {
+                busy = false;
+            }
+        }
+
+        private void OnLivenessChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (tbLiveness == null || slLiveness == null) return;
+            float th = (float)slLiveness.Value;
+            tbLiveness.Text = $"活体阈值：{th:0.00}（真实人脸概率 ≥ 阈值才放行；照片 / 屏幕翻拍低于阈值，建议 0.55~0.75）";
+            if (faces.Count == 0) return;
             UpdateFaceList();
             RefreshDisplay();
             UpdateResultInfo();

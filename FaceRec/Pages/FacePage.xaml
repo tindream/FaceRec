@@ -32,6 +32,14 @@
                                Text="1:N 判定阈值：0.50（同人一般 0.6~0.8，异人 &lt; 0.3）"/>
                     <CheckBoxEXT x:Name="cbGpu" Content="GPU 推理（DirectML）" Margin="2,4,0,2" Click="ToToggleGpu"/>
 
+                    <TextBlock Text="活体检测（静默反欺诈）" FontWeight="Bold" Margin="2,12,0,4"/>
+                    <CheckBoxEXT x:Name="cbLiveness" Content="启用活体检测（防翻拍）" Margin="2,0,0,2" IsChecked="True"
+                                 Checked="OnLivenessToggle" Unchecked="OnLivenessToggle"/>
+                    <SliderEXT x:Name="slLiveness" Title="活体阈值" Minimum="0.3" Maximum="0.95" Value="0.6"
+                               TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="OnLivenessChanged"/>
+                    <TextBlock x:Name="tbLiveness" TextWrapping="Wrap" FontSize="12" Margin="2,0,0,2"
+                               Text="活体阈值：0.60（真实人脸概率 ≥ 阈值才放行；照片/屏幕翻拍低于阈值，建议 0.55~0.75）"/>
+
                     <TextBlock Text="识别（1:N 检索底库）" FontWeight="Bold" Margin="2,12,0,4"/>
                     <ButtonEXT Content="检测人脸" Click="ToDetect"/>
                     <ButtonEXT Content="识别选中/全部人脸" Click="ToRecognize"/>

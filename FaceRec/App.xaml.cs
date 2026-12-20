@@ -16,10 +16,12 @@ namespace FaceRec
             base.OnStartup(e);
             PMethod.InitApp();
 
-            // 命令行自测：FaceRec.exe --selftest [图片目录] [camera]
-            if (e.Args.Length > 0 && string.Equals(e.Args[0], "--selftest", StringComparison.OrdinalIgnoreCase))
+            // 命令行：FaceRec.exe --selftest [图片目录] [camera] [gpu] / --liveprobe [图片目录] [gpu]
+            if (e.Args.Length > 0 &&
+                (string.Equals(e.Args[0], "--selftest", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(e.Args[0], "--liveprobe", StringComparison.OrdinalIgnoreCase)))
             {
-                int code = SelfTest.Run(e.Args.Skip(1).ToArray());
+                int code = SelfTest.Run(e.Args);
                 Shutdown(code);
                 return;
             }
