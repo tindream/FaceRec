@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<UseWPF>true</UseWPF>
+		<UseWindowsForms>true</UseWindowsForms>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net8.0-windows</TargetFramework>
+		<AssemblyName>FaceRec.Win</AssemblyName>
+		<RootNamespace>FaceRec.Win</RootNamespace>
+		<PlatformTarget>x64</PlatformTarget>
+		<Platforms>AnyCPU;x64</Platforms>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+		<NoWarn>CS0168</NoWarn>
+		<!-- Debug 默认关 JIT 优化会让 SIMD 特征检索慢 2~3 倍（10k 向量 5ms vs 1.8ms），这里保持优化 -->
+		<ApplicationIcon>logo.ico</ApplicationIcon>
+		<Optimize>true</Optimize>
+		<!-- 清除全部语言目录（de/es/fr/... 卫星资源不需要） -->
+		<SatelliteResourceLanguages>none</SatelliteResourceLanguages>
+
+		<!-- ========== 发布配置：Windows x64，框架依赖（不自带运行时），同 Meals.Server / FaceRec.Server ==========
+		     发布命令：
+		       dotnet publish FaceRec.Win/FaceRec.Win.csproj -c Release -o <目录>
+		     指定 RuntimeIdentifier 后原生库平铺到发布根目录，不再产生 runtimes 目录。
+		     目标机器需安装 .NET 8 Desktop Runtime (x64)：Microsoft.NETCore.App + Microsoft.WindowsDesktop.App；
+		     模型不在源码目录，发布后需手动复制到发布目录的 Models\（det_10g.onnx / w600k_r50.onnx / minifasnet_v2.onnx）。
+		-->
+		<RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<SelfContained>false</SelfContained>
+		<!-- 保持常规编译输出仍在 bin\Release\FaceRec.Win，不追加 win-x64 子目录 -->
+		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+		<PublishProtocol>FileSystem</PublishProtocol>
+		<PublishSingleFile>false</PublishSingleFile>
+		<PublishReadyToRun>false</PublishReadyToRun>
+		<!-- 不把 pdb 复制到发布目录 -->
+		<CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+	</PropertyGroup>
+
+	<!-- 发布包不携带调试符号 -->
+	<Target Name="RemoveSymbolsFromPublish" AfterTargets="ComputeFilesToPublish">
+		<ItemGroup>
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+		</ItemGroup>
+	</Target>
+
+	<!-- 发布前清空发布目录：避免旧的 runtimes/ 等结构残留在发布包里 -->
+	<Target Name="CleanPublishDir" BeforeTargets="ComputeFilesToPublish" Condition="'$(PublishDir)' != ''">
+		<RemoveDir Directories="$(PublishDir)" Condition="Exists('$(PublishDir)')" />
+	</Target>
+
+	<ItemGroup>
+		<PackageReference Include="Paway.Model" Version="1.6.7" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- 推理引擎 / OpenCV / ONNX Runtime 由 FaceRec.Core 传递引入 -->
+		<ProjectReference Include="..\FaceRec.Core\FaceRec.Core.csproj" />
+		<Resource Include="logo.ico" />
+	</ItemGroup>
+</Project>

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FaceRec · 人脸注册与识别</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='32' y='45' font-size='38' font-family='Arial' font-weight='700' text-anchor='middle' fill='white'%3EF%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">F</div>
+    <div>
+      <h1>FaceRec 人脸注册与识别</h1>
+      <p class="sub">浏览器拍照 / 选图 → 后台 InsightFace 检测 · 静默活体 · 1:N 检索</p>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip" id="chipServer">连接中…</span>
+    <span class="chip" id="chipDevice">设备：…</span>
+    <span class="chip" id="chipGallery">底库：…</span>
+    <span class="chip" id="chipLive">活体：…</span>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="card capture-card">
+    <div class="card-head">
+      <h2>拍照 / 选择图片</h2>
+      <span class="pill" id="camState">摄像头准备中…</span>
+    </div>
+    <div class="viewport mirror" id="viewport">
+      <video id="video" playsinline autoplay muted></video>
+      <div class="viewport-mask" id="viewportMask">
+        <div class="scan-frame"></div>
+        <p id="viewportHint">正在打开摄像头…</p>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn primary" id="btnShot" disabled>拍照并识别</button>
+      <button class="btn" id="btnShotReg" disabled>拍照并注册</button>
+      <button class="btn ghost" id="btnSwitch" disabled>切换摄像头</button>
+      <label class="btn ghost file-btn">选择图片<input id="fileInput" type="file" accept="image/*" hidden></label>
+    </div>
+    <div class="opt-row">
+      <label class="toggle"><input type="checkbox" id="chkLive" checked><span>启用活体检测</span></label>
+      <span class="opt-note" id="optNote">识别阈值与活体阈值由后台统一配置</span>
+    </div>
+    <div class="hint-box" id="hint">拍照后会自动识别；填写姓名后可把当前图片注册到底库。</div>
+  </section>
+
+  <section class="card result-card">
+    <div class="card-head">
+      <h2>识别结果</h2>
+      <span class="pill" id="resultPill">等待拍照</span>
+    </div>
+    <div class="preview-wrap" id="previewWrap" hidden>
+      <img id="preview" alt="待识别图片">
+      <canvas id="previewOverlay"></canvas>
+    </div>
+    <div class="summary" id="summary">还没有图片。点击左侧「拍照并识别」或「选择图片」。</div>
+    <ul class="face-list" id="faceList"></ul>
+    <div class="register-row">
+      <input class="input" id="nameInput" maxlength="64" placeholder="姓名 / 工号（注册时填写）" autocomplete="off">
+      <button class="btn secondary" id="btnRegister" disabled>用当前图片注册</button>
+    </div>
+    <div class="timings" id="timings"></div>
+  </section>
+
+  <section class="card gallery-card">
+    <div class="card-head">
+      <h2>底库 <span class="count" id="galCount">0 人</span></h2>
+      <button class="btn ghost small" id="btnRefresh">刷新</button>
+    </div>
+    <div class="gallery-grid" id="galleryGrid"></div>
+    <div class="empty" id="galleryEmpty">底库为空。拍照或选图后填写姓名，点「用当前图片注册」添加人员。</div>
+  </section>
+</main>
+
+<footer class="foot">FaceRec.Server · 静默活体 MiniFASNet-V2 · 检测 / 识别模型 InsightFace buffalo_l</footer>
+<script src="app.js"></script>
+</body>
+</html>

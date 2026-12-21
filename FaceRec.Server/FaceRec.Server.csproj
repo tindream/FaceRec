@@ -1,0 +1,74 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<!-- WPF 窗体服务端（窗口 + 托盘 + 内置 Kestrel HTTP/HTTPS 服务） -->
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net8.0-windows</TargetFramework>
+		<UseWPF>true</UseWPF>
+		<UseWindowsForms>true</UseWindowsForms>
+		<AssemblyName>FaceRec.Server</AssemblyName>
+		<RootNamespace>FaceRec.Server</RootNamespace>
+		<PlatformTarget>x64</PlatformTarget>
+		<Platforms>AnyCPU;x64</Platforms>
+		<Nullable>disable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<ApplicationIcon>logo.ico</ApplicationIcon>
+		<!-- 同其他项目：Debug 下也开 JIT 优化 -->
+		<Optimize>true</Optimize>
+		<NoWarn>CS0168</NoWarn>
+		<!-- 清除全部语言目录（de/es/fr/... 卫星资源不需要） -->
+		<SatelliteResourceLanguages>none</SatelliteResourceLanguages>
+
+		<!-- ========== 发布配置：Windows Server x64，框架依赖（不自带运行时），参考 Meals.Server ==========
+		     发布命令（与 Meals.Server 一致，输出到指定目录则加 -p:PublishDir）：
+		       MSBuild FaceRec.Server/FaceRec.Server.csproj -t:Publish -p:Configuration=Release
+		       dotnet publish FaceRec.Server/FaceRec.Server.csproj -c Release -r win-x64 -o <目录>
+		     （csproj 里已设 SelfContained=false，不要在 XML 注释中写双横线参数）
+		     指定 RuntimeIdentifier 后原生库平铺到发布根目录，不再产生 runtimes 目录。
+		     服务器需安装 .NET 8 的三个 x64 共享框架（装 .NET 8 Desktop Runtime + ASP.NET Core Runtime 8 即可）：
+		       Microsoft.NETCore.App / Microsoft.WindowsDesktop.App / Microsoft.AspNetCore.App
+		-->
+		<RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<SelfContained>false</SelfContained>
+		<!-- 保持常规编译输出仍在 bin\Release\FaceRec.Server，不追加 win-x64 子目录 -->
+		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+		<PublishProtocol>FileSystem</PublishProtocol>
+		<PublishSingleFile>false</PublishSingleFile>
+		<PublishReadyToRun>false</PublishReadyToRun>
+		<!-- 不把 pdb 复制到发布目录 -->
+		<CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+	</PropertyGroup>
+
+	<!-- 发布包不携带调试符号 -->
+	<Target Name="RemoveSymbolsFromPublish" AfterTargets="ComputeFilesToPublish">
+		<ItemGroup>
+			<ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+		</ItemGroup>
+	</Target>
+
+	<!-- 发布前清空发布目录：避免旧的 runtimes/ 等结构残留在发布包里 -->
+	<Target Name="CleanPublishDir" BeforeTargets="ComputeFilesToPublish" Condition="'$(PublishDir)' != ''">
+		<RemoveDir Directories="$(PublishDir)" Condition="Exists('$(PublishDir)')" />
+	</Target>
+
+	<ItemGroup>
+		<!-- ASP.NET Core（Kestrel + Minimal API + 静态页）走共享框架；无 Web SDK 时需显式引用 -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+		<PackageReference Include="Paway.Model" Version="1.6.7" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- 复用 FaceRec.Core 引擎类库（检测/识别/活体/检索/底库） -->
+		<ProjectReference Include="..\FaceRec.Core\FaceRec.Core.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- Web 页面嵌入程序集（参考 ScreenShare.Server：部署不漏页面文件） -->
+		<EmbeddedResource Include="wwwroot\index.html" LogicalName="FaceRec.Server.wwwroot.index.html" />
+		<EmbeddedResource Include="wwwroot\app.js" LogicalName="FaceRec.Server.wwwroot.app.js" />
+		<EmbeddedResource Include="wwwroot\style.css" LogicalName="FaceRec.Server.wwwroot.style.css" />
+		<Resource Include="logo.ico" />
+	</ItemGroup>
+</Project>
