@@ -422,7 +422,7 @@
         nm.textContent = p.name;
         var meta = document.createElement('div');
         meta.className = 'gal-meta';
-        meta.textContent = '编号 ' + p.id + ' · ' + p.sampleCount + ' 条特征 · ' + p.createdLocal;
+        meta.textContent = (p.type ? '类型 ' + p.type + ' · ' : '') + '编号 ' + p.id + ' · ' + p.sampleCount + ' 条特征 · ' + p.createdLocal;
         info.appendChild(nm);
         info.appendChild(meta);
         var del = document.createElement('button');

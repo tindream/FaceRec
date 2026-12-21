@@ -36,6 +36,8 @@ namespace FaceRec.Core
     {
         public int PersonId { get; set; }
         public string Name { get; set; }
+        /// <summary>人员类型（空 = 未分类）</summary>
+        public string Type { get; set; }
         public float Score { get; set; }
         public int EmbeddingIndex { get; set; }
         public DateTime CreatedLocal { get; set; }

@@ -34,7 +34,7 @@ namespace FaceRec.Win
         /// 自测进程没有前台窗口，Windows 11 会把它当成后台任务做 EcoQoS 降频（实测慢 10 倍以上）；
         /// 这里关掉本进程的电源节流并提到「高于正常」优先级，让命令行测出来的耗时接近界面实际表现。
         /// </summary>
-        private static void DisableBackgroundThrottling()
+        internal static void DisableBackgroundThrottling()
         {
             try
             {

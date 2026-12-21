@@ -15,17 +15,19 @@
 ### FaceRec.Win（桌面端）
 - **人脸注册与识别**（「人脸注册与识别」页）
   - 图像来源：`打开图片`（jpg / jpeg / bmp / png）或 `打开摄像头`（1280×720 预览）→ `拍照并识别`
+  - 摄像头列表：下拉框列出本机全部视频采集设备（DirectShow 枚举，含外接 USB 摄像头 / 采集卡），用户选择后打开预览；支持`刷新摄像头列表`，选择结果记到 `%LocalAppData%\FaceRec\camera.txt`，预览中切换设备会直接改开新选的摄像头
   - `检测人脸`：SCRFD-10G 输出人脸框 + 5 点关键点（眼、鼻、嘴角），右侧列表可点选当前人脸
   - `识别选中/全部人脸`：ArcFace R50 提取 512 维归一化特征，与底库做余弦相似度 1:N 检索，给出判定结果与 Top5 候选
-  - `注册选中人脸`：填姓名后入库；同名自动追加样脸；与底库其他人相似度 ≥ 0.55 时弹窗二次确认，防重复注册
+  - `注册选中人脸`：填姓名、选分类（下拉框 `分类` 默认「未分类」，自动列出底库已有分类，也可直接输入新分类如 `访客`）后入库；同分类同名自动追加样脸，分类不同视为不同人员；与底库其他人相似度 ≥ 0.55 时弹窗二次确认，防重复注册
   - 滑动条调整 **1:N 判定阈值**（默认 0.50）；勾选 **GPU 推理（DirectML）** 可切换 CPU / GPU
   - **静默活体检测**（默认开启）：不做动作交互，单帧判断真实人脸 / 打印照片 / 屏幕翻拍；真实人脸概率高于阈值（默认 0.60，可调 0.30–0.95）才放行，否则拒绝识别与注册（fail-closed）
   - 活体模型 `minifasnet_v2.onnx` 缺失时不影响检测与识别，界面会提示未启用活体
 - **底库管理**（「底库管理」页）
-  - 查看人员列表（缩略图、姓名、编号、样脸数、来源）
+  - 查看人员列表（缩略图、类型、姓名、编号、样脸数、来源）；顶部可按人员类型筛选（全部类型 / 工人 / 学生 / 职工…）
   - 删除选中人员 / 清空底库 / 更换底库目录 / 重新加载
   - 内置 1:N 检索压测：1,000 / 10,000 / 50,000 人随机特征建索引并跑 100 次 Top5
 - **命令行自测**：`--selftest` 一键跑 20 项断言（模型校验、检测、特征、识别、静默活体、底库读写、检索压测、摄像头抓帧）；`--liveprobe` 可打印每张脸的三类活体概率
+- **批量导入**：`--import-faces <根目录>` 把根目录下每个一级子文件夹作为一种人员类型（文件夹名即类型，如 `工人` / `学生` / `职工`），按图片文件名（去扩展名）自动注册，默认写入 exe 目录 `Gallery`
 
 ### FaceRec.Server（WPF 服务端窗体 / Web 后台 / 小程序 API）
 - 复用 `FaceRec.Core` 同一套引擎，提供 `/api/health`、`/api/recognize`、`/api/register`、`/api/gallery` 等 JSON 接口
@@ -198,12 +200,17 @@ bin/Debug/FaceRec.Win/FaceRec.Win.exe --selftest [图片目录] [camera] [gpu]
 
 # 诊断：打印目录下每张脸的三类活体概率（真实 / 打印 / 翻拍）
 bin/Debug/FaceRec.Win/FaceRec.Win.exe --liveprobe [图片目录] [gpu]
+
+# 批量注册：一级子文件夹名 = 人员类型，图片名（去扩展名）= 姓名
+# 可选 --gallery <目录> 指定底库（默认 exe 目录\Gallery）、gpu 启用 DirectML
+bin/Debug/FaceRec.Win/FaceRec.Win.exe --import-faces "D://Faces" [--gallery "D://...//Gallery"] [gpu]
 ```
 
 - 图片目录需包含 `obama.jpg` / `obama2.jpg` / `biden.jpg` / `two_people.jpg`（缺某张会跳过）
 - `camera`：额外测摄像头打开并抓 3 帧
 - `gpu`：用 DirectML 推理（否则 CPU）
 - 结果打印到控制台并写入输出目录 `selftest_result.txt`，退出码 `0` 表示全部通过（共 20 项断言，含静默活体放行 / 活体模型缺失用例）
+- `--import-faces`：每张图取面积最大的人脸（不做活体），大特写（脸占满画面）自动缩到 1/2、1/4 加白边重试；同一源文件重复导入会跳过（幂等），同「类型 + 姓名」但来源文件不同的追加为样脸；过程写 `import_faces_progress.log`，结果写 `import_faces_result.txt` 与逐图明细 `import_faces_report.csv`
 
 ## 服务端 HTTP 接口
 
@@ -214,7 +221,7 @@ bin/Debug/FaceRec.Win/FaceRec.Win.exe --liveprobe [图片目录] [gpu]
 | GET | `/api/health` | 服务状态、设备、阈值、底库人数、活体模型状态 |
 | POST | `/api/recognize` | 识别（1:N）。表单：`file`、`liveness`（可选） |
 | POST | `/api/register` | 注册。表单：`file`、`name`、`liveness`、`force`、`faceIndex`（可选，默认面积最大的人脸） |
-| GET | `/api/gallery` | 人员列表（id/姓名/样脸数/缩略图地址/时间） |
+| GET | `/api/gallery` | 人员列表（id/姓名/type 类型/样脸数/缩略图地址/来源/时间） |
 | DELETE | `/api/gallery/{id}` | 删除人员（特征 + 缩略图） |
 | GET | `/api/thumb/{id}` | 对齐缩略图 JPEG（112×112） |
 
@@ -297,7 +304,7 @@ curl -X DELETE http://localhost:8089/api/gallery/1
 ## 使用流程
 
 1. 启动 `FaceRec.Win.exe`，默认进入「人脸注册与识别」页（首次访问自动加载模型与底库）
-2. 注册：`打开图片` 或 `打开摄像头` → `拍照并识别` → `检测人脸` → 在右侧列表选中目标人脸 → 左侧填姓名 → `注册选中人脸`
+2. 注册：`打开图片` 或 `打开摄像头` → `拍照并识别` → `检测人脸` → 在右侧列表选中目标人脸 → 左侧填姓名、选分类（默认「未分类」，可选底库已有分类或直接输入新分类）→ `注册选中人脸`
 3. 识别：换一张图 / 重新拍照 → 点 `识别选中/全部人脸`，右侧显示判定结果（是否命中、姓名、相似度与阈值）及 Top5 候选
 4. 管理：切到「底库管理」查看 / 删除 / 清空人员、更换底库目录、跑检索压测
 5. Web / 小程序：启动 `FaceRec.Server.exe`，浏览器打开 `http://localhost:8089/`（局域网 / 真机见上文 HTTPS 说明）；小程序端使用 Meals 工程中的「人脸识别」页面
@@ -305,7 +312,8 @@ curl -X DELETE http://localhost:8089/api/gallery/1
 ### 底库存储
 
 - 默认目录：`exe目录\Gallery\`（`gallery.bin` + `thumbs\<id>.jpg` 缩略图），可在底库页 `更换目录`（服务端用 `--gallery` 指定）
-- `gallery.bin` 为二进制存储归一化特征、姓名、编号、时间与缩略图相对路径；文件损坏会报错提示；增删后整库重写（先写 `.tmp` 再替换，进程内锁保护）
+- `gallery.bin` 为二进制存储归一化特征、姓名、人员类型（`Type`，批量导入取文件夹名，空 = 未分类）、编号、时间与缩略图相对路径；文件损坏会报错提示；增删后整库重写（先写 `.tmp` 再替换，进程内锁保护）
+- 格式版本：v2 在 Name 后增加 Type 字段，仍可读取 v1（Type 视为空）；**旧版程序无法读取 v2 底库**，把批量导入后的底库拷到服务端时，服务端程序需同步更新为本次版本
 - 每条特征为 512 维 float（L2 归一化），1 万人约 20 MB；Web 上传的注册来源固定记为 `Web上传`
 
 ## 算法与性能
@@ -340,7 +348,8 @@ FaceRec/
 │  └─ FaceRec.Server/
 ├─ FaceRec.Win/                     # WPF 桌面端
 │  ├─ FaceRec.Win.csproj            # 引用 FaceRec.Core、Paway.Model
-│  ├─ App.xaml(.cs)                 # 启动入口，处理 --selftest / --liveprobe
+│  ├─ App.xaml(.cs)                 # 启动入口，处理 --selftest / --liveprobe / --import-faces
+│  ├─ FaceImportCommand.cs          # --import-faces 命令行批量注册
 │  ├─ MainWindow.xaml(.cs)          # 主窗口（Paway.WPF WindowEXT）
 │  ├─ MainWindowModel.cs            # 标题与两个标签页的分发
 │  ├─ SelfTest.cs                   # 20 项命令行自测与 --liveprobe
@@ -356,11 +365,12 @@ FaceRec/
 │     ├─ ScrfdDetector.cs           # SCRFD-10G 检测（ONNX）
 │     ├─ ArcFaceEmbedder.cs         # ArcFace R50 特征（ONNX）
 │     ├─ FaceContext.cs             # 进程级共享引擎与底库、阈值常量
-│     ├─ FaceGallery.cs             # 底库读写（gallery.bin + thumbs）
+│     ├─ FaceGallery.cs             # 底库读写（gallery.bin + thumbs，含 Type 类型与批量写入）
+│     ├─ FaceImporter.cs            # 按文件夹分类型的目录批量注册
 │     ├─ FlatIndex.cs               # SIMD 扁平 1:N 检索
 │     ├─ FaceImage.cs               # 位图加载 / 24bpp 转换
 │     ├─ FaceDraw.cs                # 检测框 / 关键点 / 结果绘制
-│     ├─ CameraSession.cs           # OpenCV 摄像头（DSHOW → MSMF → ANY）
+│     ├─ CameraSession.cs           # OpenCV 摄像头（MSMF → DSHOW，全黑帧探测；关 MSMF 硬件转换）
 │     ├─ ModelPaths.cs              # 模型定位与完整性校验
 │     └─ FaceTypes.cs               # FaceBox / FaceDetectResult / FaceMatch
 └─ FaceRec.Server/                  # WPF 服务端窗体 / Web 后台 / 小程序 API
@@ -381,7 +391,8 @@ FaceRec/
 ## 已知限制
 
 - **活体为单帧静默活体**：按检测框中心 2.7 倍边长裁方形→80×80（BGR 0~255）判断真实/打印/翻拍，不做动作交互；挡打印照片与屏幕翻拍，不挡视频回放 / 3D 面具 / 深伪；未用真实打印照片与屏幕翻拍样本实测阈值，安全要求高的场景请自备攻击样本用 `--liveprobe` 标定
-- 摄像头：`CameraSession` 依次尝试 DSHOW → MSMF → ANY；本机集成摄像头可打开 1280×720 并抓帧，但测试环境下画面无人脸，摄像头拍摄命中识别尚未实测
+- 摄像头：`CameraSession.ListDevices()` 用 DirectShow 枚举设备（顺序与 OpenCV DSHOW index 一致），`Open` 依次尝试 MSMF → DSHOW 并探测真实画面（全黑帧不算成功）。OpenCV MSMF 默认开硬件转换会导致打开慢（10~40 秒）甚至黑帧，静态构造函数里设 `OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS=0` 后两个设备均实测 1280×720 出帧正常（约 1 秒内打开）；设备被 Windows 相机/设置占用时会返回明确的“画面全黑”原因
+- 踩坑：外接 USB 摄像头在 DSHOW 后端请求 1280×720 或显式设分辨率会一直返回全黑帧，MSMF 后端正常；原先只判断 `IsOpened()` 导致预览全黑，现以实际帧亮度校验
 - 精度验证仅用少量身份图片（同人余弦 0.75–0.97，异人约 -0.04），大规模场景需用真实业务底库评估阈值
 - 模型权重需自行下载放置，不随仓库分发；权重受 InsightFace 非商用许可约束
 - **服务端无鉴权**：接口没有登录/权限控制、CORS 允许任意来源，仅按内网 / 个人工具定位设计。**不要直接暴露到公网**；如需外网访问，请在前面加带 HTTPS 的反向代理与账号鉴权

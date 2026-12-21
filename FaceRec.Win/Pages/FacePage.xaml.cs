@@ -45,6 +45,13 @@ namespace FaceRec.Win
         private DispatcherTimer previewTimer;
         /// <summary>预览最新一帧（拍照时复制一份作为工作图）</summary>
         private Bitmap previewFrame;
+        /// <summary>枚举到的摄像头列表，索引与 OpenCV DSHOW 设备序号一致</summary>
+        private List<CameraDevice> cameraDevices = new List<CameraDevice>();
+        /// <summary>重建下拉列表时挡掉 SelectionChanged 自触发</summary>
+        private bool loadingCameras;
+        /// <summary>异步打开摄像头的序号：关闭/切换设备后自增，作废在途的打开结果</summary>
+        private int cameraOpenSeq;
+        private bool cameraOpening;
 
         public FacePage()
         {
@@ -59,6 +66,8 @@ namespace FaceRec.Win
                 galleryError = ex.Message;
             }
             InitializeComponent();
+            LoadCameraDevices();
+            LoadTypeOptions();
             // 同步初始阈值文案（ValueChanged 在 InitializeComponent 期间被 null 判断挡掉了）
             OnThresholdChanged(null, null);
             OnLivenessChanged(null, null);
@@ -209,11 +218,11 @@ namespace FaceRec.Win
                 }
                 else if (m[0].Score >= threshold)
                 {
-                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}{m[0].Name} {m[0].Score:0.000}", Color = FaceDraw.MatchColor });
+                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}{MatchName(m[0])} {m[0].Score:0.000}", Color = FaceDraw.MatchColor });
                 }
                 else
                 {
-                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}未识别（最高 {m[0].Name} {m[0].Score:0.000}）", Color = FaceDraw.RejectColor });
+                    labels.Add(new FaceLabel { Text = $"{prefix}{liveTag}未识别（最高 {MatchName(m[0])} {m[0].Score:0.000}）", Color = FaceDraw.RejectColor });
                 }
             }
             return labels;
@@ -294,18 +303,18 @@ namespace FaceRec.Win
             }
             else if (m[0].Score >= threshold)
             {
-                tbResult.Text = $"识别结果{idxInfo}：是【{m[0].Name}】（编号 {m[0].PersonId}）\n相似度 {m[0].Score:0.000} ≥ 阈值 {threshold:0.00}{liveNote}";
+                tbResult.Text = $"识别结果{idxInfo}：是【{MatchName(m[0])}】（编号 {m[0].PersonId}）\n相似度 {m[0].Score:0.000} ≥ 阈值 {threshold:0.00}{liveNote}";
             }
             else
             {
-                tbResult.Text = $"识别结果{idxInfo}：未匹配到已注册人员\n最高候选【{m[0].Name}】{m[0].Score:0.000} < 阈值 {threshold:0.00}{liveNote}";
+                tbResult.Text = $"识别结果{idxInfo}：未匹配到已注册人员\n最高候选【{MatchName(m[0])}】{m[0].Score:0.000} < 阈值 {threshold:0.00}{liveNote}";
             }
             lbMatches.Items.Clear();
             if (m != null)
             {
                 for (int i = 0; i < m.Count; i++)
                 {
-                    lbMatches.Items.Add($"{i + 1}. {m[i].Name}（编号 {m[i].PersonId}） {m[i].Score:0.000}");
+                    lbMatches.Items.Add($"{i + 1}. {MatchName(m[i])}（编号 {m[i].PersonId}） {m[i].Score:0.000}");
                 }
             }
         }
@@ -318,6 +327,7 @@ namespace FaceRec.Win
                 return;
             }
             UpdateStats();
+            LoadTypeOptions();
             // 别的页改了底库（删除/清空/注册）：已有特征不用重算，只重新检索并刷新画面
             if (embeddings != null && embeddings.Count == faces.Count && gallery != null)
             {
@@ -361,21 +371,130 @@ namespace FaceRec.Win
             }
         }
 
-        private void ToToggleCamera(object sender, RoutedEventArgs e)
+        /// <summary>注册时选择的分类：「未分类」/空 → ""（入库存空，界面按未分类展示），其余取下拉/输入文本。</summary>
+        private string SelectedType
         {
-            if (busy) return;
-            if (camera != null && camera.IsOpen)
+            get
             {
-                StopCamera(true);
-                tbHint.Text = "摄像头已关闭。";
-                return;
+                string t = (cbType?.Text ?? "").Trim();
+                return t.Length == 0 || string.Equals(t, "未分类", StringComparison.OrdinalIgnoreCase) ? "" : t;
             }
+        }
+
+        /// <summary>底库已有分类（Type）填入下拉，首项固定「未分类」；保留当前输入的分类文本。</summary>
+        private void LoadTypeOptions()
+        {
+            if (cbType == null) return;
+            string keep = (cbType.Text ?? "").Trim();
+            if (keep.Length == 0) keep = "未分类";
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "未分类" };
+            var others = new List<string>();
+            if (gallery != null)
+            {
+                foreach (var p in gallery.People)
+                {
+                    string t = (p.Type ?? "").Trim();
+                    if (t.Length > 0 && seen.Add(t)) others.Add(t);
+                }
+            }
+            others.Sort(StringComparer.OrdinalIgnoreCase);
+            cbType.Items.Clear();
+            cbType.Items.Add("未分类");
+            foreach (var t in others) cbType.Items.Add(t);
+            cbType.Text = keep;
+        }
+
+        /// <summary>识别结果里的人员显示名：有分类时带 [分类] 前缀。</summary>
+        private static string MatchName(FaceMatch m)
+        {
+            return m == null ? "" : (string.IsNullOrEmpty(m.Type) ? m.Name : $"[{m.Type}] {m.Name}");
+        }
+
+        private CameraDevice SelectedCamera =>
+            cbCamera != null && cbCamera.SelectedIndex >= 0 && cbCamera.SelectedIndex < cameraDevices.Count
+                ? cameraDevices[cbCamera.SelectedIndex]
+                : null;
+
+        /// <summary>重新枚举摄像头并填下拉框；优先选中 preferName（为空则用上次保存的选择，再退回第一个）。</summary>
+        private void LoadCameraDevices(string preferName = null)
+        {
+            loadingCameras = true;
+            try
+            {
+                cameraDevices = new List<CameraDevice>(CameraSession.ListDevices());
+                cbCamera.Items.Clear();
+                foreach (var d in cameraDevices) cbCamera.Items.Add(d.Name);
+                string want = string.IsNullOrEmpty(preferName) ? CameraPreferences.Load() : preferName;
+                int select = -1;
+                if (!string.IsNullOrEmpty(want))
+                {
+                    for (int i = 0; i < cameraDevices.Count; i++)
+                    {
+                        if (string.Equals(cameraDevices[i].Name, want, StringComparison.OrdinalIgnoreCase)) { select = i; break; }
+                    }
+                }
+                if (select < 0 && cameraDevices.Count > 0) select = 0;
+                cbCamera.SelectedIndex = select;
+            }
+            finally
+            {
+                loadingCameras = false;
+            }
+        }
+
+        private void OnCameraSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (loadingCameras || cbCamera == null) return;
+            var dev = SelectedCamera;
+            if (dev == null) return;
+            CameraPreferences.Save(dev.Name);
+            // 预览中切换设备：直接改开新选的摄像头
+            if (camera != null && camera.IsOpen || cameraOpening) StartCameraAsync(dev);
+        }
+
+        private void ToRefreshCameras(object sender, RoutedEventArgs e)
+        {
+            if (busy || cameraOpening) return;
+            string keep = SelectedCamera?.Name;
+            if (camera != null && camera.IsOpen || cameraOpening) StopCamera(true);
+            LoadCameraDevices(keep);
+            if (cameraDevices.Count == 0)
+            {
+                tbHint.Text = "未检测到摄像头设备。若外接摄像头刚插入，请稍等几秒再点「刷新摄像头列表」。";
+            }
+            else
+            {
+                var names = new List<string>();
+                foreach (var d in cameraDevices) names.Add(d.Name);
+                tbHint.Text = $"检测到 {cameraDevices.Count} 个摄像头：{string.Join("、", names)}";
+            }
+        }
+
+        /// <summary>后台线程打开摄像头（探测后端 + 有效帧较耗时），打开期间禁用按钮并显示进度提示。</summary>
+        private async Task StartCameraAsync(CameraDevice dev)
+        {
+            StopCamera(false);
+            int seq = ++cameraOpenSeq;
+            cameraOpening = true;
+            if (btCamera != null) btCamera.IsEnabled = false;
+            tbHint.Text = $"正在打开摄像头「{dev.Name}」…";
             var cam = new CameraSession();
-            if (!cam.Open(0, out string error))
+            string error = null;
+            await Task.Run(() => { cam.Open(dev.Index, out error); });
+            if (seq != cameraOpenSeq)
             {
                 cam.Dispose();
-                PMethod.Hit(this, "打开摄像头失败：" + error, ColorType.Warn);
-                tbHint.Text = "未检测到可用摄像头（" + error + "）。\n可用「打开图片」走同样的检测 / 识别 / 注册流程。";
+                return;
+            }
+            cameraOpening = false;
+            if (btCamera != null) btCamera.IsEnabled = true;
+            if (!string.IsNullOrEmpty(error))
+            {
+                cam.Dispose();
+                // 热插拔后设备序号可能变化：重新枚举一次供用户重选
+                LoadCameraDevices(dev.Name);
+                PMethod.Hit(this, $"打开摄像头「{dev.Name}」失败：{error}", ColorType.Warn);
+                tbHint.Text = $"打开摄像头「{dev.Name}」失败：{error}\n请关闭占用摄像头的程序（如 Windows 相机 / 设置）后重试，或重新选择摄像头 / 改用「打开图片」。";
                 return;
             }
             camera = cam;
@@ -386,7 +505,27 @@ namespace FaceRec.Win
             previewTimer.Start();
             btCamera.Content = "关闭摄像头";
             btSnap.IsEnabled = true;
-            tbHint.Text = $"摄像头已打开（{cam.FrameWidth}×{cam.FrameHeight}），预览中。点「拍照并识别」冻结当前画面并自动识别人脸。";
+            tbHint.Text = $"摄像头「{dev.Name}」已打开（{cam.FrameWidth}×{cam.FrameHeight}，{cam.ApiName}），预览中。点「拍照并识别」冻结当前画面并自动识别人脸。";
+        }
+
+        private void ToToggleCamera(object sender, RoutedEventArgs e)
+        {
+            if (busy || cameraOpening) return;
+            if (camera != null && camera.IsOpen)
+            {
+                StopCamera(true);
+                tbHint.Text = "摄像头已关闭。";
+                return;
+            }
+            if (cameraDevices.Count == 0) LoadCameraDevices(SelectedCamera?.Name);
+            var dev = SelectedCamera;
+            if (dev == null)
+            {
+                PMethod.Hit(this, "未检测到可用摄像头，请确认设备已连接后点「刷新摄像头列表」", ColorType.Warn);
+                tbHint.Text = "未检测到可用摄像头。\n可用「打开图片」走同样的检测 / 识别 / 注册流程。";
+                return;
+            }
+            StartCameraAsync(dev);
         }
 
         private void OnPreviewTick(object sender, EventArgs e)
@@ -403,6 +542,8 @@ namespace FaceRec.Win
         /// <summary>停止预览并关闭摄像头；restoreWorkImage=true 时把画面切回当前工作图</summary>
         private void StopCamera(bool restoreWorkImage)
         {
+            cameraOpenSeq++;
+            cameraOpening = false;
             if (previewTimer != null)
             {
                 previewTimer.Stop();
@@ -413,7 +554,11 @@ namespace FaceRec.Win
             camera = null;
             previewFrame?.Dispose();
             previewFrame = null;
-            if (btCamera != null) btCamera.Content = "打开摄像头";
+            if (btCamera != null)
+            {
+                btCamera.IsEnabled = true;
+                btCamera.Content = "打开摄像头";
+            }
             if (btSnap != null) btSnap.IsEnabled = false;
             if (restoreWorkImage) RefreshDisplay();
         }
@@ -627,6 +772,8 @@ namespace FaceRec.Win
                     return;
                 }
                 string name = (tbName.Text ?? "").Trim();
+                string type = SelectedType;
+                string typeLabel = type.Length == 0 ? "未分类" : type;
                 if (name.Length == 0)
                 {
                     PMethod.Hit(this, "请先在左侧「姓名」里填写姓名或工号", ColorType.Warn);
@@ -700,15 +847,15 @@ namespace FaceRec.Win
                     embeddings[idx] = emb;
                 }
 
-                // 同名人员已存在 → 追加样脸
-                var sameName = gallery.FindByName(name);
+                // 同分类同名人员已存在 → 追加样脸（分类不同视为不同人员）
+                var sameName = gallery.FindByTypeAndName(type, name);
                 if (sameName != null)
                 {
                     using (var thumb = engine.AlignFace(bmp, face))
                     {
                         gallery.AddEmbedding(sameName, emb, thumb);
                     }
-                    tbHint.Text = $"已为【{sameName.Name}】（编号 {sameName.Id}）追加样脸，现共 {sameName.SampleCount} 条特征。";
+                    tbHint.Text = $"已为【[{typeLabel}] {sameName.Name}】（编号 {sameName.Id}）追加样脸，现共 {sameName.SampleCount} 条特征。";
                     PMethod.Hit(this, tbHint.Text);
                     if (embeddings != null && embeddings.Count == faces.Count) RefreshMatchesFromGallery();
                     UpdateFaceList();
@@ -722,8 +869,8 @@ namespace FaceRec.Win
                 if (dup.Count > 0)
                 {
                     var answer = MessageBox.Show(Window.GetWindow(this),
-                        $"这张人脸与底库已有人员【{dup[0].Name}】相似度 {dup[0].Score:0.000}，可能是同一人。\n\n" +
-                        $"点「是」：仍然作为新人员【{name}】注册。\n点「否」：取消（若要给【{dup[0].Name}】追加样脸，请把姓名改成同名再注册）。",
+                        $"这张人脸与底库已有人员【{MatchName(dup[0])}】相似度 {dup[0].Score:0.000}，可能是同一人。\n\n" +
+                        $"点「是」：仍然作为新人员【[{typeLabel}] {name}】注册。\n点「否」：取消（若要给【{MatchName(dup[0])}】追加样脸，请把分类和姓名改成相同再注册）。",
                         "疑似重复注册", MessageBoxButton.YesNo, MessageBoxImage.Question);
                     if (answer != MessageBoxResult.Yes)
                     {
@@ -735,10 +882,10 @@ namespace FaceRec.Win
                 GalleryPerson person;
                 using (var thumb = engine.AlignFace(bmp, face))
                 {
-                    person = gallery.Add(name, emb, workingSource, thumb);
+                    person = gallery.Add(type, name, emb, workingSource, thumb);
                 }
-                tbHint.Text = $"已注册【{person.Name}】（编号 {person.Id}），底库现有 {gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条特征。";
-                PMethod.Hit(this, "注册成功：" + person.Name);
+                tbHint.Text = $"已注册【[{typeLabel}] {person.Name}】（编号 {person.Id}），底库现有 {gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条特征。";
+                PMethod.Hit(this, "注册成功：" + (type.Length == 0 ? person.Name : $"[{type}] {person.Name}"));
                 if (embeddings != null && embeddings.Count == faces.Count) RefreshMatchesFromGallery();
                 UpdateFaceList();
                 RefreshDisplay();

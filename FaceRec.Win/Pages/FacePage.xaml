@@ -21,6 +21,9 @@
                 <StackPanel Margin="4,6,6,8">
                     <TextBlock Text="图像来源" FontWeight="Bold" Margin="2,2,0,4"/>
                     <ButtonEXT Content="打开图片" Click="ToOpenImage"/>
+                    <ComboBoxEXT x:Name="cbCamera" Title="摄像头" Margin="0,4,0,2"
+                                 SelectionChanged="OnCameraSelectionChanged"/>
+                    <ButtonEXT Content="刷新摄像头列表" Height="28" Margin="0,0,0,2" Click="ToRefreshCameras"/>
                     <ButtonEXT x:Name="btCamera" Content="打开摄像头" Click="ToToggleCamera"/>
                     <ButtonEXT x:Name="btSnap" Content="拍照并识别" IsEnabled="False" Click="ToSnap"/>
                     <TextBlock x:Name="tbSource" Text="未加载图像" TextWrapping="Wrap" FontSize="12" Foreground="Gray" Margin="2,2,0,2"/>
@@ -46,9 +49,10 @@
 
                     <TextBlock Text="注册（底库入库）" FontWeight="Bold" Margin="2,12,0,4"/>
                     <TextBoxEXT x:Name="tbName" Title="姓名" Water="姓名 / 工号"/>
+                    <ComboBoxEXT x:Name="cbType" Title="分类" Margin="0,4,0,2" IsEditable="True" Text="未分类"/>
                     <ButtonEXT Content="注册选中人脸" Margin="0,4,0,0" Click="ToRegister"/>
                     <TextBlock x:Name="tbHint" TextWrapping="Wrap" FontSize="12" Foreground="#555" Margin="2,10,2,0"
-                               Text="流程：打开图片或摄像头拍照 → 检测人脸 → 在右侧选中一张脸、填姓名后「注册选中人脸」→ 换一张照片点「识别」即可 1:N 找人。同名再注册会追加为该人的样脸。"/>
+                               Text="流程：打开图片或摄像头拍照 → 检测人脸 → 在右侧选中一张脸、填姓名（分类默认「未分类」，可选已有分类或直接输入新分类）后「注册选中人脸」→ 换一张照片点「识别」即可 1:N 找人。同分类同名再注册会追加为该人的样脸。"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

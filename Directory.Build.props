@@ -1,43 +1,30 @@
 <Project>
+	<PropertyGroup>
+		<TargetFramework>net8.0-windows</TargetFramework>
+		<LangVersion>latest</LangVersion>
+		<DebugType>portable</DebugType>
+		<AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+		<!-- 输出目录由各项目 csproj 的 OutputPath 固定指定（同 Meals 方案），
+         不使用 $(MSBuildProjectName) 拼路径：WPF 二次编译的临时项目
+         <项目名>_<随机码>_wpftmp.csproj 会沿用同一 OutputPath，bin 下不会残留 *_wpftmp 目录。 -->
+		<!-- 类库也不再追加 net8.0-windows 子目录，保持与两个可执行项目一致 -->
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 
-  <!--
-    统一输出目录：所有项目不再各自在项目目录下生成 bin，
-    而是输出到解决方案根目录的上层 bin\$(Configuration)\<项目名>\。
-
-      bin\Debug\FaceRec.Win\      FaceRec.Win.exe（WPF 桌面端）
-      bin\Debug\FaceRec.Core\     FaceRec.Core.dll（引擎类库）
-      bin\Debug\FaceRec.Server\   FaceRec.Server.exe（Web / 小程序后台，含 wwwroot、Models）
-
-    说明：三个项目若共用同一个 bin\Debug 目录，FaceRec.Win（Paway.Model）与
-    FaceRec.Server（Web SDK）会写出同名但版本不同的依赖（System.Drawing.Common 等），
-    互相覆盖有运行期风险，所以按项目名再分一层子目录。
-  -->
-  <PropertyGroup>
-    <!-- 三个项目统一 .NET 8（Windows 桌面）；服务端按 Meals.Server 方式做框架依赖发布 -->
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <LangVersion>latest</LangVersion>
-    <DebugType>portable</DebugType>
-    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
-    <BaseOutputPath>$(MSBuildThisFileDirectory)bin\</BaseOutputPath>
-    <OutputPath>$(MSBuildThisFileDirectory)bin\$(Configuration)\$(MSBuildProjectName)\</OutputPath>
-    <!-- 类库也不再追加 net8.0-windows 子目录，保持与两个可执行项目一致 -->
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-
-    <!-- 版本号统一由根目录 AssemblyVersion.cs（下面 Compile 进来的那份）提供。
+		<!-- 版本号统一由根目录 AssemblyVersion.cs（下面 Compile 进来的那份）提供。
          SDK 风格项目默认会自己生成一份 AssemblyInfo 到 obj\，里面同样有 Version /
          FileVersion / Company / Copyright —— 两份同时在，编译器直接 CS0579「特性重复」。
          这里只关掉这四个，Title / Product / InformationalVersion / Configuration 仍由 SDK 生成。 -->
-    <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
-    <GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>
-    <GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
-    <GenerateAssemblyCopyrightAttribute>false</GenerateAssemblyCopyrightAttribute>
-  </PropertyGroup>
+		<GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
+		<GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>
+		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
+		<GenerateAssemblyCopyrightAttribute>false</GenerateAssemblyCopyrightAttribute>
+	</PropertyGroup>
 
-  <ItemGroup>
-    <!-- 根目录 AssemblyVersion.cs 被 FaceRec.Win / FaceRec.Core / FaceRec.Server 共用 -->
-    <Compile Include="..\AssemblyVersion.cs">
-      <Link>Properties\AssemblyVersion.cs</Link>
-    </Compile>
-  </ItemGroup>
+	<ItemGroup>
+		<!-- 根目录 AssemblyVersion.cs 被 FaceRec.Win / FaceRec.Core / FaceRec.Server 共用 -->
+		<Compile Include="..\AssemblyVersion.cs">
+			<Link>Properties\AssemblyVersion.cs</Link>
+		</Compile>
+	</ItemGroup>
 
 </Project>

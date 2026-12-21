@@ -41,8 +41,9 @@ namespace FaceRec.Win
                     return thumb;
                 }
             }
-            public string Title => $"{Person.Name}（编号 {Person.Id}）";
-            public string Detail => $"样脸 {Person.SampleCount} 条 · 注册 {Person.CreatedLocal:yyyy-MM-dd HH:mm} · 来源 {(string.IsNullOrEmpty(Person.Source) ? "-" : Person.Source)}";
+            public string TypeText => string.IsNullOrEmpty(Person.Type) ? "未分类" : Person.Type;
+            public string Title => string.IsNullOrEmpty(Person.Type) ? $"{Person.Name}（编号 {Person.Id}）" : $"[{Person.Type}] {Person.Name}（编号 {Person.Id}）";
+            public string Detail => $"类型 {TypeText} · 样脸 {Person.SampleCount} 条 · 注册 {Person.CreatedLocal:yyyy-MM-dd HH:mm} · 来源 {(string.IsNullOrEmpty(Person.Source) ? "-" : Person.Source)}";
 
             private static ImageSource LoadThumb(string path)
             {
@@ -67,6 +68,10 @@ namespace FaceRec.Win
         private string galleryError;
         private int selectedPersonId = -1;
         private bool benchRunning;
+        /// <summary>当前筛选的类型，空串 = 全部</summary>
+        private string typeFilter = "";
+        /// <summary>重建类型下拉时挡掉 SelectionChanged 自触发</summary>
+        private bool suppressTypeFilter;
 
         public GalleryPage()
         {
@@ -106,9 +111,31 @@ namespace FaceRec.Win
                 lbPeople.ItemsSource = null;
                 return;
             }
+            // 类型筛选下拉：全部类型 + 底库中实际存在的类型
+            var types = gallery.People
+                .Select(p => string.IsNullOrWhiteSpace(p.Type) ? "未分类" : p.Type)
+                .Distinct()
+                .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (typeFilter.Length > 0 && !types.Contains(typeFilter)) typeFilter = "";
+            suppressTypeFilter = true;
+            try
+            {
+                cbTypeFilter.Items.Clear();
+                cbTypeFilter.Items.Add("全部类型");
+                foreach (var t in types) cbTypeFilter.Items.Add(t);
+                cbTypeFilter.SelectedIndex = typeFilter.Length == 0 ? 0 : types.IndexOf(typeFilter) + 1;
+            }
+            finally { suppressTypeFilter = false; }
+
             var list = new List<GalleryItem>(gallery.PersonCount);
             foreach (var p in gallery.People)
             {
+                if (typeFilter.Length > 0)
+                {
+                    string pt = string.IsNullOrWhiteSpace(p.Type) ? "未分类" : p.Type;
+                    if (!string.Equals(pt, typeFilter, StringComparison.OrdinalIgnoreCase)) continue;
+                }
                 list.Add(new GalleryItem { Person = p, ThumbPath = gallery.ThumbPath(p) });
             }
             lbPeople.ItemsSource = list;
@@ -120,8 +147,23 @@ namespace FaceRec.Win
 
             long size = 0;
             try { var fi = new FileInfo(gallery.GalleryFile); if (fi.Exists) size = fi.Length; } catch { }
-            tbSummary.Text = $"底库：{gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条特征 · 特征文件 {size / 1048576.0:F2} MB";
+            string summary = $"底库：{gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条特征 · 特征文件 {size / 1048576.0:F2} MB";
+            if (typeFilter.Length > 0) summary += $" · 筛选 [{typeFilter}] {list.Count} 人";
+            else if (types.Count > 0)
+            {
+                var parts = types.Select(t => $"{t} {gallery.People.Count(p => (string.IsNullOrWhiteSpace(p.Type) ? "未分类" : p.Type) == t)} 人");
+                summary += " · " + string.Join(" / ", parts);
+            }
+            tbSummary.Text = summary;
             tbFolder.Text = "目录：" + gallery.Folder;
+        }
+
+        private void OnTypeFilterChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (suppressTypeFilter || cbTypeFilter == null) return;
+            int idx = cbTypeFilter.SelectedIndex;
+            typeFilter = idx <= 0 ? "" : (cbTypeFilter.Items[idx] as string ?? "");
+            RefreshList();
         }
 
         private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)

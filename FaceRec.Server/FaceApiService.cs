@@ -261,11 +261,13 @@ namespace FaceRec.Server
                         {
                             personId = m.PersonId,
                             name = m.Name,
+                            type = m.Type ?? "",
                             score = R3(m.Score),
                         }).ToList(),
                         recognized = o.Recognized,
                         personId = o.Recognized ? (int?)o.Matches[0].PersonId : null,
                         name = o.Recognized ? o.Matches[0].Name : null,
+                        type = o.Recognized ? (o.Matches[0].Type ?? "") : null,
                         matchScore = o.Recognized ? (double?)R3(o.Matches[0].Score) : null,
                     }).ToList(),
                 };
@@ -342,7 +344,7 @@ namespace FaceRec.Server
 
                 lock (gallerySync)
                 {
-                    var sameName = gallery.FindByName(name);
+                    var sameName = gallery.FindByTypeAndName("", name);
                     if (sameName != null)
                     {
                         using (var thumb = engine.AlignFace(bmp, face))
@@ -408,6 +410,7 @@ namespace FaceRec.Server
                 {
                     id = p.Id,
                     name = p.Name,
+                    type = p.Type ?? "",
                     sampleCount = p.SampleCount,
                     createdLocal = p.CreatedLocal.ToString("yyyy-MM-dd HH:mm:ss"),
                     source = p.Source,

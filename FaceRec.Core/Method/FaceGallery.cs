@@ -13,6 +13,8 @@ namespace FaceRec.Core
     {
         public int Id { get; set; }
         public string Name { get; set; }
+        /// <summary>人员类型 / 分类（批量导入时取所在文件夹名，如 工人 / 学生 / 职工；空 = 未分类）</summary>
+        public string Type { get; set; }
         public long CreatedUtcTicks { get; set; }
         /// <summary>注册来源（图片文件名或"摄像头拍照"）</summary>
         public string Source { get; set; }
@@ -26,14 +28,16 @@ namespace FaceRec.Core
 
     /// <summary>
     /// 人脸底库：归一化特征 + 姓名/时间/缩略图，整体存一个二进制文件 gallery.bin，缩略图存 thumbs/。
-    /// <para>格式：magic "FACEGAL1" + version + count + 每人 {Id, Name, Ticks, Source, ThumbFile, [特征...]}。</para>
+    /// <para>格式：magic "FACEGAL1" + version + count + 每人 {Id, Name, [Type], Ticks, Source, ThumbFile, [特征...]}。</para>
+    /// <para>version 2 起在 Name 后增加 Type 字段；仍兼容读取 version 1（Type 视为空）。</para>
     /// <para>每次增删后整库重写（先写 .tmp 再替换），10 万人以内足够快。</para>
     /// </summary>
     public sealed class FaceGallery
     {
         public const int EmbeddingDim = 512;
         private const string Magic = "FACEGAL1";
-        private const int Version = 1;
+        private const int Version = 2;
+        private const int MinSupportedVersion = 1;
 
         private struct GalleryTag
         {
@@ -45,6 +49,8 @@ namespace FaceRec.Core
         private readonly List<GalleryTag> tags = new List<GalleryTag>();
         private readonly FlatIndex index = new FlatIndex(EmbeddingDim);
         private int nextId = 1;
+        /// <summary>批量导入期间暂不重建索引 / 落盘，统一在 EndBatch 时处理</summary>
+        private bool batchMode;
 
         public string Folder { get; private set; }
         public IReadOnlyList<GalleryPerson> People => people;
@@ -86,7 +92,8 @@ namespace FaceRec.Core
                 string magic = Encoding.ASCII.GetString(br.ReadBytes(Magic.Length));
                 if (magic != Magic) throw new InvalidDataException("底库文件格式不正确（magic 不匹配）：" + file);
                 int version = br.ReadInt32();
-                if (version != Version) throw new InvalidDataException($"底库文件版本不支持：{version}（当前支持 {Version}）");
+                if (version < MinSupportedVersion || version > Version)
+                    throw new InvalidDataException($"底库文件版本不支持：{version}（当前支持 {MinSupportedVersion}~{Version}）");
                 int n = br.ReadInt32();
                 for (int i = 0; i < n; i++)
                 {
@@ -94,6 +101,7 @@ namespace FaceRec.Core
                     {
                         Id = br.ReadInt32(),
                         Name = br.ReadString(),
+                        Type = version >= 2 ? br.ReadString() : "",
                         CreatedUtcTicks = br.ReadInt64(),
                         Source = br.ReadString(),
                         ThumbFile = br.ReadString(),
@@ -128,6 +136,7 @@ namespace FaceRec.Core
                 {
                     bw.Write(p.Id);
                     bw.Write(p.Name ?? "");
+                    bw.Write(p.Type ?? "");
                     bw.Write(p.CreatedUtcTicks);
                     bw.Write(p.Source ?? "");
                     bw.Write(p.ThumbFile ?? "");
@@ -171,14 +180,31 @@ namespace FaceRec.Core
             return people.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>按「类型 + 姓名」查找（同名的学生 / 职工 / 工人视为不同人员）。</summary>
+        public GalleryPerson FindByTypeAndName(string type, string name)
+        {
+            type = (type ?? "").Trim();
+            name = (name ?? "").Trim();
+            return people.FirstOrDefault(p =>
+                string.Equals(p.Type ?? "", type, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+
         public GalleryPerson FindById(int id)
         {
             return people.FirstOrDefault(p => p.Id == id);
         }
 
-        /// <summary>新注册一人（写入底库并保存）。</summary>
+        /// <summary>新注册一人（写入底库并保存），类型为空。</summary>
         public GalleryPerson Add(string name, float[] embedding, string source, Bitmap alignedThumb)
         {
+            return Add("", name, embedding, source, alignedThumb);
+        }
+
+        /// <summary>新注册一人（写入底库并保存），带人员类型。</summary>
+        public GalleryPerson Add(string type, string name, float[] embedding, string source, Bitmap alignedThumb)
+        {
+            type = (type ?? "").Trim();
             name = (name ?? "").Trim();
             if (name.Length == 0) throw new ArgumentException("姓名不能为空");
             if (embedding == null || embedding.Length != EmbeddingDim)
@@ -188,15 +214,14 @@ namespace FaceRec.Core
             {
                 Id = nextId++,
                 Name = name,
+                Type = type,
                 CreatedUtcTicks = DateTime.UtcNow.Ticks,
                 Source = source ?? "",
                 Embeddings = new List<float[]> { FlatIndex.NormalizeCopy(embedding) },
             };
             SaveThumb(p, alignedThumb);
             people.Add(p);
-            RebuildIndex();
-            Save();
-            RaiseChanged();
+            PublishChange();
             return p;
         }
 
@@ -208,9 +233,7 @@ namespace FaceRec.Core
                 throw new ArgumentException($"特征维度应为 {EmbeddingDim}", nameof(embedding));
             person.Embeddings.Add(FlatIndex.NormalizeCopy(embedding));
             if (string.IsNullOrEmpty(person.ThumbFile)) SaveThumb(person, alignedThumb);
-            RebuildIndex();
-            Save();
-            RaiseChanged();
+            PublishChange();
         }
 
         public bool Remove(int id)
@@ -224,9 +247,7 @@ namespace FaceRec.Core
                 if (File.Exists(thumb)) File.Delete(thumb);
             }
             catch { }
-            RebuildIndex();
-            Save();
-            RaiseChanged();
+            PublishChange();
             return true;
         }
 
@@ -245,6 +266,30 @@ namespace FaceRec.Core
                 }
             }
             catch { }
+            if (batchMode) RaiseChanged();
+            else { Save(); RaiseChanged(); }
+        }
+
+        /// <summary>开始批量写入：期间 Add / AddEmbedding 不重建索引也不落盘，最后 EndBatch 统一一次完成。</summary>
+        public void BeginBatch()
+        {
+            batchMode = true;
+        }
+
+        /// <summary>结束批量写入：重建检索索引、整库落盘一次并通知界面刷新。</summary>
+        public void EndBatch()
+        {
+            if (!batchMode) return;
+            batchMode = false;
+            RebuildIndex();
+            Save();
+            RaiseChanged();
+        }
+
+        private void PublishChange()
+        {
+            if (batchMode) return;
+            RebuildIndex();
             Save();
             RaiseChanged();
         }
@@ -280,6 +325,7 @@ namespace FaceRec.Core
                 {
                     PersonId = tag.Person.Id,
                     Name = tag.Person.Name,
+                    Type = tag.Person.Type,
                     Score = score,
                     EmbeddingIndex = tag.EmbIndex,
                     CreatedLocal = tag.Person.CreatedLocal,

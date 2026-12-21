@@ -20,6 +20,7 @@
             <StackPanel>
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ComboBoxEXT x:Name="cbTypeFilter" Width="120" Margin="0,0,6,0" SelectionChanged="OnTypeFilterChanged"/>
                         <ButtonEXT Content="更换目录" Margin="2,0" Click="ToSwitchFolder"/>
                         <ButtonEXT Content="刷新" Margin="2,0" Click="ToReload"/>
                         <ButtonEXT Content="删除选中" Type="Warn" Margin="2,0" Click="ToRemoveSelected"/>

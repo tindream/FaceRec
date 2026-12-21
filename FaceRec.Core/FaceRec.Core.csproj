@@ -5,6 +5,7 @@
 		<TargetFramework>net8.0-windows</TargetFramework>
 		<AssemblyName>FaceRec.Core</AssemblyName>
 		<RootNamespace>FaceRec.Core</RootNamespace>
+		<OutputPath>..\bin\$(Configuration)\FaceRec.Core</OutputPath>
 		<PlatformTarget>x64</PlatformTarget>
 		<Platforms>AnyCPU;x64</Platforms>
 		<Nullable>disable</Nullable>

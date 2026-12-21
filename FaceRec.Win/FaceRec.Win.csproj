@@ -6,6 +6,8 @@
 		<TargetFramework>net8.0-windows</TargetFramework>
 		<AssemblyName>FaceRec.Win</AssemblyName>
 		<RootNamespace>FaceRec.Win</RootNamespace>
+		<!-- 固定输出目录（同 Meals 各项目写法）：WPF 临时项目也输出到这里，不产生 *_wpftmp 目录 -->
+		<OutputPath>..\bin\$(Configuration)\FaceRec.Win</OutputPath>
 		<PlatformTarget>x64</PlatformTarget>
 		<Platforms>AnyCPU;x64</Platforms>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
