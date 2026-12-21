@@ -8,7 +8,7 @@
 |---|---|---|
 | `FaceRec.Win` | WPF 桌面端 | 注册 / 识别 / 底库管理 / 命令行自测 |
 | `FaceRec.Core` | 类库 | 检测、特征、活体、对齐、扁平索引、底库等引擎代码 |
-| `FaceRec.Server` | WPF 服务端窗体 | 内嵌 Kestrel HTTP API + 静态 Web 页面，带状态栏 / 日志表格 / 托盘 / 设置窗口（供浏览器 / 微信小程序调用） |
+| `FaceRec.Server` | WPF 服务端窗体 | 内嵌 Kestrel HTTP API + 静态 Web 页面，带状态栏 / 日志表格 / 托盘 / 设置窗口 / 底库管理窗口（供浏览器 / 微信小程序调用） |
 
 ## 功能
 
@@ -23,7 +23,7 @@
   - **静默活体检测**（默认开启）：不做动作交互，单帧判断真实人脸 / 打印照片 / 屏幕翻拍；真实人脸概率高于阈值（默认 0.60，可调 0.30–0.95）才放行，否则拒绝识别与注册（fail-closed）
   - 活体模型 `minifasnet_v2.onnx` 缺失时不影响检测与识别，界面会提示未启用活体
 - **底库管理**（「底库管理」页）
-  - 查看人员列表（缩略图、类型、姓名、编号、样脸数、来源）；顶部可按人员类型筛选（全部类型 / 工人 / 学生 / 职工…）
+  - 查看人员列表（缩略图、类型、姓名、编号、样脸数、来源）；顶部可按人员类型筛选（全部类型 / 工人 / 学生 / 职工…），并支持按姓名实时搜索（部分匹配、不区分大小写，可与类型筛选叠加）
   - 删除选中人员 / 清空底库 / 更换底库目录 / 重新加载
   - 内置 1:N 检索压测：1,000 / 10,000 / 50,000 人随机特征建索引并跑 100 次 Top5
 - **命令行自测**：`--selftest` 一键跑 20 项断言（模型校验、检测、特征、识别、静默活体、底库读写、检索压测、摄像头抓帧）；`--liveprobe` 可打印每张脸的三类活体概率
@@ -33,7 +33,7 @@
 - 复用 `FaceRec.Core` 同一套引擎，提供 `/api/health`、`/api/recognize`、`/api/register`、`/api/gallery` 等 JSON 接口
 - **WPF 窗体界面**（参考 `Meals.Server`，`Paway.WPF` `WindowEXT`）：顶部状态灯（HTTP 端口 + 请求数、HTTPS 端口、设备 / 活体、底库人数 / 特征数）、对外地址显示与「复制地址 / 打开 Web」按钮、底库目录说明；中间日志表格（`DataGridEXT`，按级别着色，右键清空）；底部状态条；右上功能栏「设置 / 打开Web / 关于」；关闭窗口收进托盘，托盘双击显示 / 右键退出
 - **「设置」窗口**：监听地址、HTTP 端口、HTTPS 端口（0 = 不启用）、CPU、识别阈值、活体阈值、底库目录、模型目录、对外地址；保存写入程序目录 `settings.ini` 并重启生效；命令行参数优先于 `settings.ini`（`SettingsStore.Merge`）
-- 自带 Web 页面（`wwwroot\{index.html,app.js,style.css}` 编译为嵌入资源，随 exe 分发，无外部目录；浏览器拍照 / 选图 → 上传识别）；服务端不含小程序代码，微信小程序页面在 Meals 工程 `WeChat\pages\my\face` 中调用本服务接口
+- 自带 Web 页面（`wwwroot\{index.html,app.js,style.css}` 编译为嵌入资源，随 exe 分发，无外部目录；浏览器拍照 / 选图 → 上传识别 / 用当前图片注册），顶部状态栏显示服务、设备、活体与底库统计；**Web 端不提供底库管理界面，底库的查看 / 搜索 / 筛选 / 删除在后台界面完成**：`FaceRec.Server` 主窗口右上角功能栏或地址栏的「底库管理」按钮打开后台底库管理窗口（缩略图列表、姓名搜索、类型筛选、删除选中、清空底库、刷新，数据与 HTTP 接口共用同一份底库并自动刷新），也可在 Win 桌面端「底库管理」页管理；服务端不含小程序代码，微信小程序页面在 Meals 工程 `WeChat\pages\my\face` 中调用本服务接口
 - 浏览器 / 小程序拍照后上传，后台返回人脸框、活体分、Top5 候选与识别结论；注册、追加样脸、疑似重复确认、删除人员全部走后台
 - **注册的人脸数据本地保存**：默认 `程序目录\Gallery\gallery.bin` + `thumbs\<id>.jpg`，每次增删整库重写（`.tmp` 后替换）；服务重启自动加载（`--gallery` 可改目录）
 - 日志：界面内存列表（最多 5000 条）+ 磁盘 `程序目录\logs\server-yyyyMMdd.log`
@@ -221,7 +221,7 @@ bin/Debug/FaceRec.Win/FaceRec.Win.exe --import-faces "D://Faces" [--gallery "D:/
 | GET | `/api/health` | 服务状态、设备、阈值、底库人数、活体模型状态 |
 | POST | `/api/recognize` | 识别（1:N）。表单：`file`、`liveness`（可选） |
 | POST | `/api/register` | 注册。表单：`file`、`name`、`liveness`、`force`、`faceIndex`（可选，默认面积最大的人脸） |
-| GET | `/api/gallery` | 人员列表（id/姓名/type 类型/样脸数/缩略图地址/来源/时间） |
+| GET | `/api/gallery` | 人员列表（id/姓名/type 类型/样脸数/缩略图地址/来源/时间）。可选查询参数：`q` 姓名模糊搜索、`type` 类型精确筛选（`__none__` 表示未分类）、`page` 与 `pageSize` 分页；不传 `pageSize` 返回全部人员（兼容旧调用方），返回还带 `total/filtered/page/pageCount/types` |
 | DELETE | `/api/gallery/{id}` | 删除人员（特征 + 缩略图） |
 | GET | `/api/thumb/{id}` | 对齐缩略图 JPEG（112×112） |
 
@@ -279,6 +279,7 @@ curl -F "file=@obama.jpg" -F "name=Obama" http://localhost:8089/api/register
 curl -F "file=@obama.jpg" -F "name=Obama2" -F "force=1" http://localhost:8089/api/register
 curl -F "file=@obama.jpg" -F "liveness=0" http://localhost:8089/api/recognize
 curl http://localhost:8089/api/gallery
+curl "http://localhost:8089/api/gallery?q=张&type=学生&page=1&pageSize=48"
 curl -X DELETE http://localhost:8089/api/gallery/1
 ```
 
@@ -413,7 +414,7 @@ FaceRec/
 | 测试 | 脚本 / 日志 | 结果 |
 |---|---|---|
 | 接口回归（37 项） | `server_test.py` → `server_test_log.txt` | **37/37 PASS**：健康检查、HTTP/HTTPS 静态页、空底库识别、活体开关、坏图/无脸/空名错误路径、注册/同名追加/409 疑似重复/force、底库/缩略图/删除、删除后重识别、4 路并发、阈值 0.999 强制活体失败 fail-closed（识别/注册 403） |
-| Web 页面（Chrome headless + 模拟摄像头） | `webui_test/test_web.js` → `webui_test/webui_test_log.txt` | **16/16 PASS**：健康芯片、fake 摄像头预览、拍照识别、选图识别、活体开关、重复确认取消/确认 force、同名追加、底库缩略图、删除、无横向溢出、无 JS 报错、390px 手机视口 |
+| Web 页面（Chrome headless + 模拟摄像头） | `webui_test/test_web.js` → `webui_test/webui_test_log.txt` | **16/16 PASS**（当时页面含底库区；现已移除 Web 底库管理）：健康芯片、fake 摄像头预览、拍照识别、选图识别、活体开关、重复确认取消/确认 force、同名追加、无横向溢出、无 JS 报错、390px 手机视口 |
 | 小程序页面逻辑（Node 模拟 `wx.*` 打真实服务） | `miniprogram_sim.js` | **12/12 PASS**（针对当时 `miniprogram\` 样例；该样例已移除，页面并入 Meals） |
 | 小程序 WXML/JSON 静态校验 | 同上脚本内 | 标签闭合、事件处理函数在 JS 中均有定义、JSON 可解析（Meals 页面接入后另行校验通过） |
 

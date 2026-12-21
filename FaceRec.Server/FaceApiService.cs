@@ -69,6 +69,54 @@ namespace FaceRec.Server
         public int PersonCountNow { get { lock (gallerySync) return gallery.PersonCount; } }
         public int EmbeddingCountNow { get { lock (gallerySync) return gallery.TotalEmbeddings; } }
 
+        /// <summary>底库发生增删改（注册 / 追加 / 删除 / 清空）时触发，供后台管理界面刷新。</summary>
+        public event Action GalleryChanged;
+
+        private void OnGalleryChanged()
+        {
+            try { GalleryChanged?.Invoke(); }
+            catch { }
+        }
+
+        /// <summary>后台底库管理：取当前人员快照（持锁拷贝列表，界面线程可安全遍历）。</summary>
+        public List<GalleryPerson> SnapshotPeople()
+        {
+            lock (gallerySync)
+            {
+                return gallery.People.ToList();
+            }
+        }
+
+        /// <summary>后台底库管理：某人缩略图文件路径（可能不存在）。</summary>
+        public string GetThumbPath(GalleryPerson person)
+        {
+            if (person == null) return null;
+            lock (gallerySync)
+            {
+                return gallery.ThumbPath(person);
+            }
+        }
+
+        /// <summary>后台底库管理：按编号删除，返回是否删到（不抛 404，方便界面提示）。</summary>
+        public bool RemovePersonForAdmin(int id)
+        {
+            lock (gallerySync)
+            {
+                return gallery.Remove(id);
+            }
+        }
+
+        /// <summary>后台底库管理：清空底库，返回清空的人数。</summary>
+        public int ClearGallery()
+        {
+            lock (gallerySync)
+            {
+                int n = gallery.PersonCount;
+                gallery.Clear();
+                return n;
+            }
+        }
+
         public FaceApiService(ServerOptions options)
         {
             opt = options ?? throw new ArgumentNullException(nameof(options));
@@ -81,6 +129,7 @@ namespace FaceRec.Server
 
             GalleryFolder = string.IsNullOrWhiteSpace(opt.GalleryFolder) ? FaceGallery.DefaultFolder : Path.GetFullPath(opt.GalleryFolder);
             gallery = new FaceGallery(GalleryFolder);
+            gallery.Changed += OnGalleryChanged;
             try
             {
                 gallery.Load();

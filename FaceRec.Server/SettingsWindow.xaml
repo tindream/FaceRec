@@ -41,7 +41,7 @@
                 <ButtonEXT Content="取消" Width="84" Type="Warn" IsLight="True" Click="Cancel_Click" IsCancel="True" Margin="0,0,10,0"/>
                 <ButtonEXT Content="保存" Width="92" Click="Save_Click" IsDefault="True"/>
             </StackPanel>
-            <TextBlock x:Name="ErrorText" Foreground="{StaticResource ErrorBrush}" FontSize="12"
+            <TextBlock x:Name="ErrorText" Foreground="{StaticResource Error}" FontSize="12"
                        VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
         </DockPanel>
     </Grid>

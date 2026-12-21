@@ -20,6 +20,10 @@
             <StackPanel>
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <TextBlock Text="姓名" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="Gray"/>
+                        <TextBoxEXT x:Name="tbSearch" Width="140" Margin="0,0,6,0" VerticalAlignment="Center"
+                                 VerticalContentAlignment="Center" TextChanged="OnSearchChanged"
+                                 ToolTip="按姓名搜索（支持部分匹配，不区分大小写）"/>
                         <ComboBoxEXT x:Name="cbTypeFilter" Width="120" Margin="0,0,6,0" SelectionChanged="OnTypeFilterChanged"/>
                         <ButtonEXT Content="更换目录" Margin="2,0" Click="ToSwitchFolder"/>
                         <ButtonEXT Content="刷新" Margin="2,0" Click="ToReload"/>
@@ -30,7 +34,7 @@
                 </DockPanel>
                 <TextBlock x:Name="tbFolder" FontSize="12" Foreground="Gray" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 <TextBlock FontSize="12" Foreground="Gray" Margin="0,2,0,0" TextWrapping="Wrap"
-                           Text="注册在「人脸注册与识别」页完成；这里查看 / 删除 / 清空。每条特征是 L2 归一化的 512 维 ArcFace 向量，检索为余弦相似度暴力比对，1 万人约 20 MB。"/>
+                           Text="按姓名搜索 / 类型筛选查看人员；注册在「人脸注册与识别」页完成，这里查看 / 删除 / 清空。每条特征是 L2 归一化的 512 维 ArcFace 向量，检索为余弦相似度暴力比对，1 万人约 20 MB。"/>
             </StackPanel>
         </Border>
 

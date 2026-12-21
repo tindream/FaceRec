@@ -5,6 +5,7 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Forms;
 using WinForms = System.Windows.Forms;
 
 namespace FaceRec.Server
@@ -32,90 +33,93 @@ namespace FaceRec.Server
         }
 
         #region 托盘图标
-        private WinForms.NotifyIcon notifyIcon;
-        private WinForms.ToolStripMenuItem showMenuItem;
+        private NotifyIcon notifyIcon;
+        private ToolStripMenuItem showMenuItem;
         private bool iClose;
 
+        /// <summary>
+        /// 此方法用于制作右下角的图标。
+        /// </summary>
         private void InitialTray()
         {
-            if (notifyIcon != null) return;
-            notifyIcon = new WinForms.NotifyIcon
+            //窗体打开的时候隐藏。
+            //this.Visibility = Visibility.Hidden;
+            //实例化NotifyIcon以及为其设置属性。
+            notifyIcon = new NotifyIcon
             {
-                BalloonTipText = "FaceRec.Server 服务开启中。"
+                //当运行程序的时候右下角先显示服务开启中。
+                BalloonTipText = "服务开启中。"
             };
+            //服务开启中这几个字显示的秒数。
             notifyIcon.ShowBalloonTip(2000);
-            notifyIcon.Text = string.IsNullOrEmpty(Title) ? "FaceRec.Server" : Title;
+            //当光标放在上面之后，显示视频预览几个字。
+            notifyIcon.Text = Title;
+            //图标在通知栏区域中可见。
             notifyIcon.Visible = true;
-            try
-            {
-                var uri = new Uri(@"pack://application:,,,/FaceRec.Server;component/logo.ico");
-                var res = Application.GetResourceStream(uri);
-                if (res != null)
-                {
-                    using (var stream = res.Stream) notifyIcon.Icon = new System.Drawing.Icon(stream);
-                }
-            }
-            catch { }
-
-            showMenuItem = new WinForms.ToolStripMenuItem("隐藏");
+            //设置图标。 
+            var uri = new Uri(@"pack://application:,,,/FaceRec.Server;component/logo.ico");
+            notifyIcon.Icon = uri.ToIcon();
+            //设置菜单栏。有3个item选项，分别是显示、隐藏、退出。并为其添加事件。
+            this.showMenuItem = new ToolStripMenuItem("隐藏");
             showMenuItem.Click += ShowMenuItem_Click;
-            var quitMenuItem = new WinForms.ToolStripMenuItem("退出");
+            var quitMenuItem = new ToolStripMenuItem("退出");
             quitMenuItem.Click += QuitMenuItem_Click;
-            var contextMenu = new WinForms.ContextMenuStrip();
+            var contextMenu = new ContextMenuStrip();
             contextMenu.Items.Add(showMenuItem);
             contextMenu.Items.Add(quitMenuItem);
+            //为notifyIconContextMenu。 
             notifyIcon.ContextMenuStrip = contextMenu;
+            //notifyIcon的MouseDown事件。
             notifyIcon.MouseClick += NotifyIcon_MouseClick;
-
-            StateChanged += MainWindow_StateChanged;
-            Activated += MainWindow_Activated;
+            //窗体的StateChanged事件。
+            this.StateChanged += MainWindow_StateChanged;
+            this.Activated += MainWindow_Activated;
         }
-
         private void ToHide()
         {
-            Visibility = Visibility.Hidden;
-            if (showMenuItem != null) showMenuItem.Text = "显示";
-            ShowInTaskbar = false;
+            this.Visibility = Visibility.Hidden;
+            this.showMenuItem.Text = "显示";
+            //不让在任务栏显示。
+            this.ShowInTaskbar = false;
         }
-
         private void ToShow()
         {
-            Visibility = Visibility.Visible;
-            if (showMenuItem != null) showMenuItem.Text = "隐藏";
-            ShowInTaskbar = true;
-            Activate();
+            this.Visibility = Visibility.Visible;
+            this.showMenuItem.Text = "隐藏";
+            //不让在任务栏显示。
+            this.ShowInTaskbar = true;
+            //将窗口至于前台并激活。
+            var hwnd = this.Handle();
+            Win32Helper.ActiveForm(hwnd);
         }
-
         private void MainWindow_StateChanged(object sender, EventArgs e)
         {
-            if (WindowState == WindowState.Minimized) ToHide();
+            //如果最小化就隐藏。
+            if (this.WindowState == WindowState.Minimized) ToHide();
         }
-
         private void MainWindow_Activated(object sender, EventArgs e)
         {
-            if (Visibility == Visibility.Hidden) ToShow();
+            if (this.Visibility == Visibility.Hidden) ToShow();
         }
-
-        private void NotifyIcon_MouseClick(object sender, WinForms.MouseEventArgs e)
+        private void NotifyIcon_MouseClick(object sender, System.Windows.Forms.MouseEventArgs e)
         {
-            if (e.Button == WinForms.MouseButtons.Left) ToShow();
+            //如果点击了鼠标左键。
+            if (e.Button == MouseButtons.Left) ToShow();
         }
-
         private void ShowMenuItem_Click(object sender, EventArgs e)
         {
-            if (Visibility == Visibility.Hidden) ToShow();
+            //切换。
+            if (this.Visibility == Visibility.Hidden) ToShow();
             else ToHide();
         }
-
         private void QuitMenuItem_Click(object sender, EventArgs e)
         {
             if (PMethod.Ask(this, $"确认退出 {Title}"))
             {
                 iClose = true;
-                Close();
+                this.Close();
             }
         }
-
         protected override void OnClosing(CancelEventArgs e)
         {
             if (notifyIcon != null)
@@ -128,12 +132,11 @@ namespace FaceRec.Server
                 else
                 {
                     notifyIcon.Visible = false;
-                    notifyIcon.Dispose();
-                    notifyIcon = null;
                 }
             }
             base.OnClosing(e);
         }
+
         #endregion
 
         private void DataGrid_CleanUpVirtualizedItem(object sender, CleanUpVirtualizedItemEventArgs e)

@@ -33,7 +33,7 @@ namespace FaceRec.Server
         #endregion
 
         #region 属性
-        private string _title = "FaceRec.Server";
+        private string _title = "FaceRec服务端";
         public string Title
         {
             get { return _title; }
@@ -142,15 +142,7 @@ namespace FaceRec.Server
             startupArgs = mergedArgs;
             store = loadedStore;
             args = mergedArgs;
-            Title = BuildTitle(opt);
             RefreshStaticLabels(opt, null);
-        }
-
-        private static string BuildTitle(ServerOptions opt)
-        {
-            return opt.HttpsPort > 0
-                ? $"FaceRec.Server · HTTP :{opt.Port} / HTTPS :{opt.HttpsPort}"
-                : $"FaceRec.Server · HTTP :{opt.Port}";
         }
 
         private void RefreshStaticLabels(ServerOptions opt, FaceApiService svc)
@@ -200,7 +192,6 @@ namespace FaceRec.Server
                 // 启动期间若已有更新的 host（快速重启），放弃旧的成功状态处理
                 if (!ReferenceEquals(host, newHost)) return;
                 var svc = newHost.Service;
-                Title = BuildTitle(opt);
                 RefreshStaticLabels(opt, svc);
                 HttpConnectBrush = ColorType.Success.Color().ToBrush();
                 EngineConnectBrush = ColorType.Success.Color().ToBrush();
@@ -308,6 +299,9 @@ namespace FaceRec.Server
                 case "设置":
                     OpenSettings();
                     return true;
+                case "底库管理":
+                    OpenGallery();
+                    return true;
                 case "关于":
                     ShowAbout();
                     return true;
@@ -319,6 +313,36 @@ namespace FaceRec.Server
                     return true;
             }
             return true;
+        }
+
+        private GalleryWindow galleryWindow;
+
+        private void OpenGallery()
+        {
+            try
+            {
+                var svc = host?.Service;
+                if (svc == null)
+                {
+                    PMethod.Hit(Application.Current?.MainWindow, "服务尚未启动完成，请稍后再打开底库管理", ColorType.Warn);
+                    return;
+                }
+                if (galleryWindow != null)
+                {
+                    if (galleryWindow.WindowState == WindowState.Minimized) galleryWindow.WindowState = WindowState.Normal;
+                    galleryWindow.Activate();
+                    return;
+                }
+                var win = new GalleryWindow(svc) { Owner = Application.Current?.MainWindow };
+                win.Closed += (s, e) => { if (ReferenceEquals(galleryWindow, win)) galleryWindow = null; };
+                galleryWindow = win;
+                win.Show();
+            }
+            catch (Exception ex)
+            {
+                Log("打开底库管理失败：" + ex.Message, HostLogLevel.Error);
+                MessageBox.Show("打开底库管理失败：" + ex.Message, "FaceRec.Server", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void OpenSettings()
@@ -361,6 +385,7 @@ namespace FaceRec.Server
             if (!string.IsNullOrWhiteSpace(options.PublicUrl)) sb.AppendLine("对外地址：" + options.PublicUrl);
             sb.AppendLine();
             sb.AppendLine("注册的人脸特征与缩略图保存在本地底库目录（gallery.bin + thumbs/），重启后自动加载。");
+            sb.AppendLine("底库管理：右上角功能栏 / 地址栏「底库管理」可查看、搜索、筛选、删除、清空底库。");
             sb.AppendLine("Web 页面已内嵌在程序中；接口：/api/health、/api/recognize、/api/register、/api/gallery、/api/thumb/{id}。");
             sb.AppendLine("小程序端：Meals 工程「我的 → 人脸识别」页面填写本服务地址。");
             MessageBox.Show(sb.ToString(), "关于 FaceRec.Server", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -402,16 +427,24 @@ namespace FaceRec.Server
         }
         #endregion
 
-        /// <summary>退出前停止 Kestrel 并释放模型（App.OnExit 调用，同步等待）。</summary>
+        /// <summary>退出前停止 Kestrel 并释放模型（App.OnExit 调用，在 UI 线程上，不能直接同步等待异步任务）。</summary>
         public void Shutdown()
         {
             try { statTimer.Stop(); } catch { }
             var h = host;
             host = null;
-            if (h != null)
+            if (h == null) return;
+            try
             {
-                try { h.StopAsync().GetAwaiter().GetResult(); } catch { }
+                // 放到后台线程执行，避免 StopAsync 的 await 回到被阻塞的 UI 线程造成死锁；
+                // 限时等待，即使停止过程卡住也能正常退出。
+                var task = Task.Run(() => h.StopAsync());
+                if (!task.Wait(TimeSpan.FromSeconds(6)))
+                {
+                    try { Log("停止服务超时，直接退出", HostLogLevel.Warn); } catch { }
+                }
             }
+            catch { }
         }
     }
 }

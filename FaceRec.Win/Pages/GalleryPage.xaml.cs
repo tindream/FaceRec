@@ -70,6 +70,8 @@ namespace FaceRec.Win
         private bool benchRunning;
         /// <summary>当前筛选的类型，空串 = 全部</summary>
         private string typeFilter = "";
+        /// <summary>当前按姓名搜索的关键字，空串 = 不过滤</summary>
+        private string nameFilter = "";
         /// <summary>重建类型下拉时挡掉 SelectionChanged 自触发</summary>
         private bool suppressTypeFilter;
 
@@ -129,6 +131,7 @@ namespace FaceRec.Win
             finally { suppressTypeFilter = false; }
 
             var list = new List<GalleryItem>(gallery.PersonCount);
+            string kw = (nameFilter ?? "").Trim();
             foreach (var p in gallery.People)
             {
                 if (typeFilter.Length > 0)
@@ -136,6 +139,7 @@ namespace FaceRec.Win
                     string pt = string.IsNullOrWhiteSpace(p.Type) ? "未分类" : p.Type;
                     if (!string.Equals(pt, typeFilter, StringComparison.OrdinalIgnoreCase)) continue;
                 }
+                if (kw.Length > 0 && (string.IsNullOrEmpty(p.Name) || p.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0)) continue;
                 list.Add(new GalleryItem { Person = p, ThumbPath = gallery.ThumbPath(p) });
             }
             lbPeople.ItemsSource = list;
@@ -148,7 +152,10 @@ namespace FaceRec.Win
             long size = 0;
             try { var fi = new FileInfo(gallery.GalleryFile); if (fi.Exists) size = fi.Length; } catch { }
             string summary = $"底库：{gallery.PersonCount} 人 / {gallery.TotalEmbeddings} 条特征 · 特征文件 {size / 1048576.0:F2} MB";
-            if (typeFilter.Length > 0) summary += $" · 筛选 [{typeFilter}] {list.Count} 人";
+            if (typeFilter.Length > 0 && kw.Length > 0)
+                summary += $" · 筛选 [{typeFilter}] + 搜索「{kw}」{list.Count} 人";
+            else if (typeFilter.Length > 0) summary += $" · 筛选 [{typeFilter}] {list.Count} 人";
+            else if (kw.Length > 0) summary += $" · 搜索「{kw}」{list.Count} 人";
             else if (types.Count > 0)
             {
                 var parts = types.Select(t => $"{t} {gallery.People.Count(p => (string.IsNullOrWhiteSpace(p.Type) ? "未分类" : p.Type) == t)} 人");
@@ -156,6 +163,13 @@ namespace FaceRec.Win
             }
             tbSummary.Text = summary;
             tbFolder.Text = "目录：" + gallery.Folder;
+        }
+
+        private void OnSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (tbSearch == null) return;
+            nameFilter = tbSearch.Text ?? "";
+            RefreshList();
         }
 
         private void OnTypeFilterChanged(object sender, SelectionChangedEventArgs e)

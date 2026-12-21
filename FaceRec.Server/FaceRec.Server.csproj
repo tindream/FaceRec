@@ -10,14 +10,13 @@
 		<!-- 固定输出目录（同 Meals.Server 写法）：WPF 临时项目也输出到这里，不产生 *_wpftmp 目录 -->
 		<OutputPath>..\bin\$(Configuration)\FaceRec.Server</OutputPath>
 		<PlatformTarget>x64</PlatformTarget>
-		<Platforms>AnyCPU;x64</Platforms>
 		<Nullable>disable</Nullable>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<ApplicationIcon>logo.ico</ApplicationIcon>
-		<!-- 同其他项目：Debug 下也开 JIT 优化 -->
-		<Optimize>true</Optimize>
+		<!-- 仅 Release 开 JIT 优化；Debug 保持关闭，避免优化导致断点无法命中 / 单步跳行 -->
+		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
 		<NoWarn>CS0168</NoWarn>
 		<!-- 清除全部语言目录（de/es/fr/... 卫星资源不需要） -->
 		<SatelliteResourceLanguages>none</SatelliteResourceLanguages>
@@ -58,7 +57,7 @@
 	<ItemGroup>
 		<!-- ASP.NET Core（Kestrel + Minimal API + 静态页）走共享框架；无 Web SDK 时需显式引用 -->
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
-		<PackageReference Include="Paway.Model" Version="1.6.7" />
+		<PackageReference Include="Paway.Model" Version="1.6.6" />
 	</ItemGroup>
 
 	<ItemGroup>

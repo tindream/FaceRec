@@ -11,8 +11,7 @@
     fileInput: $('fileInput'), chkLive: $('chkLive'), hint: $('hint'), optNote: $('optNote'),
     previewWrap: $('previewWrap'), preview: $('preview'), previewOverlay: $('previewOverlay'),
     summary: $('summary'), faceList: $('faceList'), nameInput: $('nameInput'), btnRegister: $('btnRegister'),
-    timings: $('timings'), resultPill: $('resultPill'), galCount: $('galCount'), galleryGrid: $('galleryGrid'),
-    galleryEmpty: $('galleryEmpty'), btnRefresh: $('btnRefresh'),
+    timings: $('timings'), resultPill: $('resultPill'),
     chipServer: $('chipServer'), chipDevice: $('chipDevice'), chipGallery: $('chipGallery'), chipLive: $('chipLive')
   };
 
@@ -371,7 +370,6 @@
       els.resultPill.className = 'pill ok';
       setHint(data.message, 'ok');
       els.summary.textContent = (state.currentResult && state.currentResult.summary ? state.currentResult.summary + '\n\n' : '') + data.message;
-      await loadGallery();
       await loadHealth();
     } catch (e) {
       els.resultPill.textContent = '注册失败';
@@ -396,66 +394,6 @@
     await doRegister(false);
   }
 
-  /* ---------------- 底库 ---------------- */
-  async function loadGallery() {
-    try {
-      var res = await fetch(API_BASE + '/api/gallery', { cache: 'no-store' });
-      var data = await res.json();
-      if (!data.ok) throw new Error(data.error || '加载底库失败');
-      var g = data.gallery;
-      els.galCount.textContent = g.persons + ' 人 / ' + g.embeddings + ' 条';
-      setChip(els.chipGallery, '底库：' + g.persons + ' 人 / ' + g.embeddings + ' 条', '');
-      els.galleryGrid.innerHTML = '';
-      els.galleryEmpty.hidden = data.persons.length > 0;
-      data.persons.forEach(function (p) {
-        var item = document.createElement('div');
-        item.className = 'gal-item';
-        var img = document.createElement('img');
-        img.alt = p.name;
-        img.loading = 'lazy';
-        img.src = API_BASE + p.thumb + '?t=' + Date.now();
-        img.onerror = function () { img.style.visibility = 'hidden'; };
-        var info = document.createElement('div');
-        info.className = 'gal-info';
-        var nm = document.createElement('div');
-        nm.className = 'gal-name';
-        nm.textContent = p.name;
-        var meta = document.createElement('div');
-        meta.className = 'gal-meta';
-        meta.textContent = (p.type ? '类型 ' + p.type + ' · ' : '') + '编号 ' + p.id + ' · ' + p.sampleCount + ' 条特征 · ' + p.createdLocal;
-        info.appendChild(nm);
-        info.appendChild(meta);
-        var del = document.createElement('button');
-        del.className = 'gal-del';
-        del.type = 'button';
-        del.textContent = '删除';
-        del.onclick = function () { deletePerson(p); };
-        item.appendChild(img);
-        item.appendChild(info);
-        item.appendChild(del);
-        els.galleryGrid.appendChild(item);
-      });
-    } catch (e) {
-      els.galCount.textContent = '加载失败';
-    }
-  }
-
-  async function deletePerson(p) {
-    if (state.busy) return;
-    if (!window.confirm('确定从底库删除【' + p.name + '】（编号 ' + p.id + '）吗？删除后其样脸特征与缩略图一并移除。')) return;
-    try {
-      var res = await fetch(API_BASE + '/api/gallery/' + p.id, { method: 'DELETE' });
-      var data = null;
-      try { data = await res.json(); } catch (e) { data = null; }
-      if (!data || !data.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
-      setHint(data.message, 'ok');
-      await loadGallery();
-      await loadHealth();
-    } catch (e) {
-      setHint('删除失败：' + e.message, 'err');
-    }
-  }
-
   /* ---------------- 事件绑定 ---------------- */
   function init() {
     els.btnShot.addEventListener('click', shootAndRecognize);
@@ -477,7 +415,6 @@
       if (els.chkLive.checked) setHint('已启用活体检测：照片 / 屏幕翻拍会被拒绝。', '');
       else setHint('本次识别不校验活体（只影响后续拍照/选图识别，关闭后请重新识别）。', 'warn');
     });
-    els.btnRefresh.addEventListener('click', function () { loadGallery(); loadHealth(); });
     els.nameInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); doRegister(false); }
     });
@@ -489,7 +426,6 @@
 
     updateButtons();
     loadHealth();
-    loadGallery();
     startCamera();
   }
 

@@ -224,11 +224,12 @@ namespace FaceRec.Server
                 {
                     using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
                     {
-                        await application.StopAsync(cts.Token);
+                        // 不能捕获调用方的同步上下文（UI 线程同步等待时会死锁）
+                        await application.StopAsync(cts.Token).ConfigureAwait(false);
                     }
                 }
                 catch { }
-                try { await application.DisposeAsync(); }
+                try { await application.DisposeAsync().ConfigureAwait(false); }
                 catch { }
             }
             var service = svc;

@@ -9,15 +9,14 @@
 		<!-- 固定输出目录（同 Meals 各项目写法）：WPF 临时项目也输出到这里，不产生 *_wpftmp 目录 -->
 		<OutputPath>..\bin\$(Configuration)\FaceRec.Win</OutputPath>
 		<PlatformTarget>x64</PlatformTarget>
-		<Platforms>AnyCPU;x64</Platforms>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<Nullable>disable</Nullable>
 		<NoWarn>CS0168</NoWarn>
-		<!-- Debug 默认关 JIT 优化会让 SIMD 特征检索慢 2~3 倍（10k 向量 5ms vs 1.8ms），这里保持优化 -->
+		<!-- 仅 Release 开 JIT 优化：Debug 关闭以便断点正常命中（关闭后 SIMD 检索会慢一些，测性能请用 Release） -->
 		<ApplicationIcon>logo.ico</ApplicationIcon>
-		<Optimize>true</Optimize>
+		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
 		<!-- 清除全部语言目录（de/es/fr/... 卫星资源不需要） -->
 		<SatelliteResourceLanguages>none</SatelliteResourceLanguages>
 
@@ -53,7 +52,7 @@
 	</Target>
 
 	<ItemGroup>
-		<PackageReference Include="Paway.Model" Version="1.6.7" />
+		<PackageReference Include="Paway.Model" Version="1.6.6" />
 	</ItemGroup>
 
 	<ItemGroup>

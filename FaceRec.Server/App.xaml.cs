@@ -9,7 +9,7 @@ namespace FaceRec.Server
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-            PMethod.InitApp();
+            PMethod.InitApp(null, "FaceRec服务端");
 
             foreach (var arg in e.Args)
             {

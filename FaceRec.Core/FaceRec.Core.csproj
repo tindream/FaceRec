@@ -7,15 +7,14 @@
 		<RootNamespace>FaceRec.Core</RootNamespace>
 		<OutputPath>..\bin\$(Configuration)\FaceRec.Core</OutputPath>
 		<PlatformTarget>x64</PlatformTarget>
-		<Platforms>AnyCPU;x64</Platforms>
 		<Nullable>disable</Nullable>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<NoWarn>CS0168</NoWarn>
 		<!-- System.Drawing.Bitmap 需要桌面框架引用 -->
 		<UseWindowsForms>true</UseWindowsForms>
-		<!-- 与 FaceRec.Win / FaceRec.Server 一致：Debug 也开 JIT 优化，保证 SIMD 1:N 检索速度 -->
-		<Optimize>true</Optimize>
+		<!-- 与 FaceRec.Win / FaceRec.Server 一致：仅 Release 开 JIT 优化，Debug 关闭保证断点可命中 -->
+		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
 	</PropertyGroup>
 
 	<ItemGroup>
