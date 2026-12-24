@@ -17,7 +17,7 @@
 		<ApplicationIcon>logo.ico</ApplicationIcon>
 		<!-- 仅 Release 开 JIT 优化；Debug 保持关闭，避免优化导致断点无法命中 / 单步跳行 -->
 		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
-		<NoWarn>CS0168</NoWarn>
+		<NoWarn>CS0168;MSB3277</NoWarn>
 		<!-- 清除全部语言目录（de/es/fr/... 卫星资源不需要） -->
 		<SatelliteResourceLanguages>none</SatelliteResourceLanguages>
 

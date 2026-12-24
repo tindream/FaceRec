@@ -10,7 +10,7 @@
 		<Nullable>disable</Nullable>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-		<NoWarn>CS0168</NoWarn>
+		<NoWarn>CS0168;MSB3277</NoWarn>
 		<!-- System.Drawing.Bitmap 需要桌面框架引用 -->
 		<UseWindowsForms>true</UseWindowsForms>
 		<!-- 与 FaceRec.Win / FaceRec.Server 一致：仅 Release 开 JIT 优化，Debug 关闭保证断点可命中 -->

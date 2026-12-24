@@ -13,7 +13,7 @@
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<Nullable>disable</Nullable>
-		<NoWarn>CS0168</NoWarn>
+		<NoWarn>CS0168;MSB3277</NoWarn>
 		<!-- 仅 Release 开 JIT 优化：Debug 关闭以便断点正常命中（关闭后 SIMD 检索会慢一些，测性能请用 Release） -->
 		<ApplicationIcon>logo.ico</ApplicationIcon>
 		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>

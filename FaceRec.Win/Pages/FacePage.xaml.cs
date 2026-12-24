@@ -449,7 +449,7 @@ namespace FaceRec.Win
             if (dev == null) return;
             CameraPreferences.Save(dev.Name);
             // 预览中切换设备：直接改开新选的摄像头
-            if (camera != null && camera.IsOpen || cameraOpening) StartCameraAsync(dev);
+            if (camera != null && camera.IsOpen || cameraOpening) _ = StartCameraAsync(dev);
         }
 
         private void ToRefreshCameras(object sender, RoutedEventArgs e)
@@ -525,7 +525,7 @@ namespace FaceRec.Win
                 tbHint.Text = "未检测到可用摄像头。\n可用「打开图片」走同样的检测 / 识别 / 注册流程。";
                 return;
             }
-            StartCameraAsync(dev);
+            _ = StartCameraAsync(dev);
         }
 
         private void OnPreviewTick(object sender, EventArgs e)

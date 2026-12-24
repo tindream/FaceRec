@@ -53,6 +53,11 @@ namespace FaceRec.Server
         private readonly FaceEngine engine;
         private readonly FaceGallery gallery;
         private readonly object gallerySync = new object();
+        private readonly Action<HostLogLevel, string> log;
+        /// <summary>识别日志按人员去重（30 秒内同一人只记录一次，避免实时检测每帧刷屏）。</summary>
+        private readonly Dictionary<int, long> lastRecognizeLog = new Dictionary<int, long>();
+        private readonly object recognizeLogSync = new object();
+        private const long RecognizeLogIntervalMs = 30000;
         /// <summary>
         /// 推理互斥：ONNX Runtime 的 DirectML 会话不支持并发 Run（实测并发会 AccessViolationException 崩进程），
         /// 所以检测 / 活体 / 特征整段串行执行；单次约 0.15~0.3 s，个人/小规模场景足够。
@@ -117,9 +122,10 @@ namespace FaceRec.Server
             }
         }
 
-        public FaceApiService(ServerOptions options)
+        public FaceApiService(ServerOptions options, Action<HostLogLevel, string> log = null)
         {
             opt = options ?? throw new ArgumentNullException(nameof(options));
+            this.log = log ?? ((l, m) => { });
             if (opt.Threshold <= 0f || opt.Threshold >= 1f) throw new ArgumentOutOfRangeException(nameof(options.Threshold), "识别阈值应在 0~1 之间");
             if (opt.LivenessThreshold <= 0f || opt.LivenessThreshold >= 1f) throw new ArgumentOutOfRangeException(nameof(options.LivenessThreshold), "活体阈值应在 0~1 之间");
 
@@ -264,6 +270,7 @@ namespace FaceRec.Server
 
                 int primaryIndex = outcomes.Count == 0 ? -1 : LargestIndex(det.Faces);
                 var primary = primaryIndex >= 0 ? outcomes[primaryIndex] : null;
+                LogRecognized(primary, liveActive);
                 string summary = outcomes.Count == 0
                     ? "未检测到人脸"
                     : BuildSummary(primary, outcomes.Count, liveActive, liveThreshold, threshold);
@@ -592,6 +599,26 @@ namespace FaceRec.Server
             if (liveActive && p.Liveness.HasValue)
                 text += $"\n活体检测：{(p.LivenessPassed ? "通过" : "未通过")}（{p.Liveness.Value:0.00} {(p.LivenessPassed ? "≥" : "<")} 阈值 {liveThreshold:0.00}）";
             return text;
+        }
+
+        /// <summary>识别成功时写入服务端日志（界面日志列表 + 日志文件）；同一人员 30 秒内去重。</summary>
+        private void LogRecognized(FaceOutcome primary, bool liveActive)
+        {
+            if (primary == null || !primary.Recognized || primary.Matches.Count == 0) return;
+            var m = primary.Matches[0];
+            long now = Environment.TickCount64;
+            lock (recognizeLogSync)
+            {
+                if (lastRecognizeLog.TryGetValue(m.PersonId, out long last) && now - last < RecognizeLogIntervalMs) return;
+                lastRecognizeLog[m.PersonId] = now;
+            }
+            string type = string.IsNullOrWhiteSpace(m.Type) ? "" : "[" + m.Type + "] ";
+            string live = liveActive && primary.Liveness.HasValue ? $"；活体 {primary.Liveness.Value:0.00}" : "";
+            try
+            {
+                log(HostLogLevel.Info, $"识别记录：{type}{m.Name}（编号 {m.PersonId}，相似度 {m.Score:0.000}{live}）");
+            }
+            catch { }
         }
 
         private static double R1(double v) => Math.Round(v, 1);

@@ -66,7 +66,7 @@ namespace FaceRec.Server
             try
             {
                 Info("FaceRec.Server 启动中…");
-                svc = new FaceApiService(opt);
+                svc = new FaceApiService(opt, Log);
                 Info($"引擎：{svc.DeviceText}（模型目录 {svc.ModelsDir}）" +
                      (string.IsNullOrEmpty(svc.GpuFallbackReason) ? "" : "；" + svc.GpuFallbackReason) +
                      $"；活体模型：{(svc.LivenessAvailable ? "已加载" : "未加载（" + svc.LivenessError + "）")}");
