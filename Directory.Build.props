@@ -3,12 +3,15 @@
 		<TargetFramework>net8.0-windows</TargetFramework>
 		<LangVersion>latest</LangVersion>
 		<DebugType>portable</DebugType>
+		<!--显示指定 自动生成绑定重定向-->
 		<AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
-		<!-- 输出目录由各项目 csproj 的 OutputPath 固定指定（同 Meals 方案），
-         不使用 $(MSBuildProjectName) 拼路径：WPF 二次编译的临时项目
-         <项目名>_<随机码>_wpftmp.csproj 会沿用同一 OutputPath，bin 下不会残留 *_wpftmp 目录。 -->
-		<!-- 类库也不再追加 net8.0-windows 子目录，保持与两个可执行项目一致 -->
+		<!--生成时是否在输出路径末尾自动加上目标框架（TFM）子文件夹-->
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<PlatformTarget>x64</PlatformTarget>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<NoWarn>CS0168;MSB3277</NoWarn>
+		<!-- 仅 Release 开 JIT 优化；Debug 保持关闭，避免优化导致断点无法命中 / 单步跳行 -->
+		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
 
 		<!-- 版本号统一由根目录 AssemblyVersion.cs（下面 Compile 进来的那份）提供。
          SDK 风格项目默认会自己生成一份 AssemblyInfo 到 obj\，里面同样有 Version /

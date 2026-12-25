@@ -3,18 +3,11 @@
 		<!-- 人脸引擎类库：检测(SCRFD) / 识别(ArcFace) / 静默活体(MiniFASNet) / 1:N 扁平索引 / 底库 / 绘图
 		     供 FaceRec.Win（WPF 桌面端）与 FaceRec.Server（Web/小程序后台）共同引用 -->
 		<TargetFramework>net8.0-windows</TargetFramework>
+		<!-- System.Drawing.Bitmap 需要桌面框架引用 -->
+		<UseWindowsForms>true</UseWindowsForms>
 		<AssemblyName>FaceRec.Core</AssemblyName>
 		<RootNamespace>FaceRec.Core</RootNamespace>
 		<OutputPath>..\bin\$(Configuration)\FaceRec.Core</OutputPath>
-		<PlatformTarget>x64</PlatformTarget>
-		<Nullable>disable</Nullable>
-		<ImplicitUsings>disable</ImplicitUsings>
-		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-		<NoWarn>CS0168;MSB3277</NoWarn>
-		<!-- System.Drawing.Bitmap 需要桌面框架引用 -->
-		<UseWindowsForms>true</UseWindowsForms>
-		<!-- 与 FaceRec.Win / FaceRec.Server 一致：仅 Release 开 JIT 优化，Debug 关闭保证断点可命中 -->
-		<Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
 	</PropertyGroup>
 
 	<ItemGroup>
